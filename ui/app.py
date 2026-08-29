@@ -24,8 +24,18 @@ def api(path, method="GET", **kwargs):
     url = f"{API_BASE}{path}"
     try:
         resp = requests.request(method, url, **kwargs)
-        resp.raise_for_status()
-        return resp.json()
+        if not resp.ok:
+            try:
+                detail = resp.json().get("detail", resp.text)
+            except Exception:
+                detail = resp.text
+            st.error(f"API error ({resp.status_code}): {detail}")
+            return None
+        return resp.json() if resp.content else None
+    except requests.exceptions.ConnectionError:
+        st.error("API error: cannot reach the server on "
+                 f"{API_BASE}. Is run_api.py running?")
+        return None
     except Exception as e:
         st.error(f"API error: {e}")
         return None
@@ -146,17 +156,33 @@ elif page == "Live Mode":
             st.success(f"Live session started: {result['session_id']}")
 
     if st.session_state.live_session:
-        st.info(f"Running session: {st.session_state.live_session}")
-        if st.button("Stop Live Session"):
-            api("/live/stop", method="POST", json={"session_id": st.session_state.live_session})
-            st.session_state.live_session = None
-            st.success("Live session stopping.")
+        sid = st.session_state.live_session
+        st.info(f"Running session: {sid}")
 
-    st.divider()
-    st.subheader("Live Sessions")
-    sessions = api("/live/sessions")
-    if sessions:
-        st.write(sessions)
+        state = api("/live/sessions")
+        current = next((s for s in (state or []) if s.get("id") == sid), None)
+
+        if current and current.get("status") == "failed":
+            st.error(f"Live session failed: {current.get('error', 'unknown error')}")
+            st.session_state.live_session = None
+            st.rerun()
+        elif current and current.get("status") == "stopped":
+            st.warning("Live session has stopped.")
+            st.session_state.live_session = None
+            st.rerun()
+        else:
+            st.markdown(
+                f'<img src="{API_BASE}/live/stream/{sid}" '
+                f'style="width:100%; border:2px solid #333; border-radius:8px;" '
+                f'alt="Live feed" />',
+                unsafe_allow_html=True,
+            )
+            st.caption("Live feed (green = known student, orange = unknown)")
+
+            if st.button("Stop Live Session"):
+                api("/live/stop", method="POST", json={"session_id": sid})
+                st.session_state.live_session = None
+                st.rerun()
 
 # -------------------------------------------------------------------------- #
 # Analytics

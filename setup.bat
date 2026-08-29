@@ -21,12 +21,17 @@ REM insightface==0.7.3 is sdist-only (no prebuilt Windows wheel), so it must be
 REM compiled from source. That requires the Microsoft C++ Build Tools (MSVC).
 REM Check for them up front so we fail fast with a clear message.
 
+REM Find the MSVC cl.exe compiler by name under the standard Visual Studio
+REM install root (more reliable than vswhere, which can emit nothing depending
+REM on how cmd.exe is launched).
+
 set "VSHOME="
-where cl.exe >nul 2>nul && set "VSHOME=found"
-if defined VSHOME goto :compiler_ok
-if not exist "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" goto :compiler_ok
-for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSHOME=%%i"
-:compiler_ok
+where cl.exe >nul 2>nul
+if not errorlevel 1 set "VSHOME=found"
+if not defined VSHOME (
+    where /r "%ProgramFiles(x86)%\Microsoft Visual Studio" cl.exe >nul 2>nul
+    if not errorlevel 1 set "VSHOME=found"
+)
 if not defined VSHOME (
     echo.
     echo ERROR: Microsoft C++ Build Tools ^(MSVC^) were not found.

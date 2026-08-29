@@ -107,8 +107,18 @@ class PipelineCoordinator:
 
     # ------------------------------------------------------------------ live
     def run_live(self, camera_index: int, stop_event: threading.Event,
-                 progress_cb=None, session_id: str = None):
-        """Run live camera mode until stop_event is set."""
+                 progress_cb=None, session_id: str = None,
+                 name_resolver=None, frame_cb=None):
+        """Run live camera mode until stop_event is set.
+
+        If ``frame_cb`` is provided it is called with ``(frame, detections)``
+        on every processed frame, where ``detections`` is a list of dicts:
+        ``{"bbox": (x1, y1, x2, y2), "name": str|None, "similarity": float}``.
+        This lets a frontend render bounding boxes and identities live.
+        ``name_resolver(sid)`` should return a display name (or None).
+        """
+        import cv2
+
         session_id = session_id or f"live_{uuid.uuid4().hex[:6]}"
         source = LiveCameraSource(camera_index=camera_index)
         processed = 0
@@ -124,11 +134,28 @@ class PipelineCoordinator:
                 except Exception:
                     continue
 
+                detections = []
                 for face in faces:
                     emb = getattr(face, "normed_embedding", None)
                     if emb is None:
                         continue
+                    # Default matplotlib [x1,y1,x2,y2].
+                    x1, y1, x2, y2 = (int(v) for v in face.bbox[:4])
                     sid, sim = self.matcher.match_frame(emb)
+                    detections.append({
+                        "bbox": (x1, y1, x2, y2),
+                        "name": name_resolver(sid) if (sid and name_resolver) else None,
+                        "similarity": float(sim),
+                        "orientation": (
+                            self.behavior_engine.head_orientation(
+                                frame,
+                                upstream_confidence=float(getattr(face, "det_score", 0.0) or 0.0),
+                                track_id=sid,
+                            )
+                            if sid
+                            else None
+                        ),
+                    })
                     if sid:
                         if sid not in confirmed_sids:
                             confirmed_sids.add(sid)
@@ -141,6 +168,13 @@ class PipelineCoordinator:
                         if label:
                             behavior_counts[label] = behavior_counts.get(label, 0) + 1
                             self.log_writer.log_behavior(session_id, sid, ts, label)
+
+                if frame_cb is not None:
+                    annotated = self._annotate_live_frame(frame, detections)
+                    try:
+                        frame_cb(annotated, detections)
+                    except Exception:
+                        pass
 
                 processed += 1
                 if progress_cb:
@@ -162,6 +196,24 @@ class PipelineCoordinator:
             class_attention_index=attention_index,
         )
         return session_id
+
+    def _annotate_live_frame(self, frame, detections):
+        """Draw green boxes + names onto a copy of the frame for the UI."""
+        import cv2
+
+        annotated = frame.copy()
+        for det in detections:
+            x1, y1, x2, y2 = det["bbox"]
+            name = det.get("name")
+            color = (0, 255, 0) if name else (0, 165, 255)  # green=known, orange=unknown
+            cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
+            label = name or "unknown"
+            orientation = det.get("orientation")
+            if orientation:
+                label = f"{label} ({orientation})"
+            cv2.putText(annotated, label, (x1, max(y1 - 6, 18)),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2, cv2.LINE_AA)
+        return annotated
 
     # ------------------------------------------------------- memory guard
     def _purge_gpu_memory(self):

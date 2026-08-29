@@ -16,6 +16,10 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
+import cv2
+import numpy as np
+from starlette.responses import Response, StreamingResponse
+
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, BackgroundTasks
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -293,10 +297,34 @@ def live_start(body: LiveRequest):
     session_id = f"live_{uuid.uuid4().hex[:6]}"
     stop_event = threading.Event()
 
+    names = _load_student_id_to_name()
+
+    state = {
+        "id": session_id,
+        "camera_index": body.camera_index,
+        "status": "running",
+        "stop_event": stop_event,
+        "thread": None,
+        "error": None,
+        "frame": None,
+    }
+    with _LIVE_LOCK:
+        _LIVE_STATE[session_id] = state
+
+    def frame_cb(annotated_bgr, detections):
+        ok, buf = cv2.imencode(".jpg", annotated_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+        if ok:
+            with _LIVE_LOCK:
+                state["frame"] = buf.tobytes()
+
     def runner():
         try:
             coord = get_coordinator()
-            coord.run_live(body.camera_index, stop_event, session_id=session_id)
+            coord.run_live(
+                body.camera_index, stop_event, session_id=session_id,
+                name_resolver=lambda sid: names.get(sid),
+                frame_cb=frame_cb,
+            )
         except Exception as e:
             with _LIVE_LOCK:
                 if session_id in _LIVE_STATE:
@@ -307,18 +335,21 @@ def live_start(body: LiveRequest):
                 if session_id in _LIVE_STATE:
                     _LIVE_STATE[session_id]["status"] = "stopped"
 
-    t = threading.Thread(target=runner, daemon=True)
-    with _LIVE_LOCK:
-        _LIVE_STATE[session_id] = {
-            "id": session_id,
-            "camera_index": body.camera_index,
-            "status": "running",
-            "stop_event": stop_event,
-            "thread": t,
-            "error": None,
-        }
-    t.start()
+    state["thread"] = threading.Thread(target=runner, daemon=True)
+    state["thread"].start()
     return {"session_id": session_id, "status": "running"}
+
+
+def _load_student_id_to_name() -> dict:
+    """Return a {student_id: name} map for labeling live detections."""
+    try:
+        engine = create_engine(f"sqlite:///{DB_PATH}")
+        Session = sessionmaker(bind=engine)
+        with Session() as session:
+            rows = session.query(Student).all()
+            return {str(s.id): s.name for s in rows}
+    except Exception:
+        return {}
 
 
 @app.post("/live/stop")
@@ -343,6 +374,48 @@ def list_live_sessions():
             }
             for s in _LIVE_STATE.values()
         ]
+
+
+@app.get("/live/frame/{session_id}")
+def live_frame(session_id: str):
+    """Return the latest annotated frame as JPEG (404 if none yet / removed)."""
+    with _LIVE_LOCK:
+        if session_id not in _LIVE_STATE or _LIVE_STATE[session_id].get("frame") is None:
+            raise HTTPException(status_code=404, detail="no frame available")
+        jpeg = _LIVE_STATE[session_id]["frame"]
+    return Response(content=jpeg, media_type="image/jpeg",
+                    headers={"Cache-Control": "no-store"})
+
+
+@app.get("/live/stream/{session_id}")
+def live_stream(session_id: str):
+    """MJPEG stream of the latest annotated frame for a live session.
+
+    Endlessly yields multipart JPEG frames so a browser <img> tag shows a
+    near-real-time video feed (with boxes + identities) without JS.
+    """
+    def generate():
+        last: bytes = None
+        while True:
+            with _LIVE_LOCK:
+                session = _LIVE_STATE.get(session_id)
+                if session is None:
+                    break
+                jpeg = session.get("frame")
+            if jpeg is None or jpeg == last:
+                time.sleep(0.05)
+                continue
+            last = jpeg
+            yield (b"--frame\r\n"
+                   b"Content-Type: image/jpeg\r\n"
+                   b"Content-Length: " + str(len(jpeg)).encode() + b"\r\n\r\n"
+                   + jpeg + b"\r\n")
+
+    return StreamingResponse(
+        generate(),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 # ------------------------------------------------------------------------- #

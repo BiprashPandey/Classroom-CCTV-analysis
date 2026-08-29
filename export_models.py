@@ -21,10 +21,16 @@ def main():
         ("yolov8n-pose.pt", config.YOLO_POSE_MODEL.with_suffix(".onnx")),
     ]
 
-    for src, out in targets:
-        print(f"Exporting {src} -> {out}")
+    for name, out in targets:
+        src = config.MODEL_DIR / name
+        print(f"Exporting {name} -> {out}")
         model = YOLO(src)
         model.export(format="onnx", half=True, imgsz=640, simplify=True)
+        exported = src.with_suffix(".onnx")
+        if not exported.exists():
+            raise FileNotFoundError(f"expected export {exported} was not created")
+        if exported.resolve() != out.resolve():
+            exported.replace(out)
         print(f"Done: {out}")
 
 

@@ -22,6 +22,44 @@ MODEL_DIR = BASE_DIR / "models"
 DB_PATH = DATA_DIR / "classroom_analytics.db"
 
 # --------------------------------------------------------------------------- #
+# GPU runtime DLLs
+# --------------------------------------------------------------------------- #
+# onnxruntime-gpu loads CUDA/cuBLAS/cuDNN DLLs by searching PATH. When the
+# nvidia-* wheels provide those DLLs inside the venv, prepend their bin
+# directories so GPU inference works without a separately installed CUDA
+# toolkit. Without this, onnxruntime reports CUDA "available" but fails to
+# load it, causing the face/live-camera pipeline to stall.
+def _add_nvidia_dll_dirs_to_path() -> None:
+    site_parents = _find_site_packages_dirs()
+    added = []
+    for sp in site_parents:
+        nvidia_root = sp / "nvidia"
+        if not nvidia_root.is_dir():
+            continue
+        for pkg in ("cuda_runtime", "cublas", "cudnn", "cuda_nvrtc", "cufft"):
+            b = nvidia_root / pkg / "bin"
+            if b.is_dir() and str(b) not in os.environ.get("PATH", ""):
+                added.append(str(b))
+    if added:
+        os.environ["PATH"] = ";".join(added) + ";" + os.environ.get("PATH", "")
+
+
+def _find_site_packages_dirs():
+    import site
+
+    dirs = []
+    for d in site.getsitepackages() if hasattr(site, "getsitepackages") else []:
+        dirs.append(Path(d))
+    # site-packages on Windows lives under Lib/site-packages in the venv.
+    venv_site = BASE_DIR.parent / ".venv" / "Lib" / "site-packages"
+    if venv_site.is_dir():
+        dirs.append(venv_site)
+    return dirs
+
+
+_add_nvidia_dll_dirs_to_path()
+
+# --------------------------------------------------------------------------- #
 # Inference runtime
 # --------------------------------------------------------------------------- #
 # Use GPU when available, else fall back to CPU so the system is still usable
@@ -63,7 +101,9 @@ PHONE_CLASS_ID = 67
 # --------------------------------------------------------------------------- #
 # Attendance parameters
 # --------------------------------------------------------------------------- #
-COSINE_THRESHOLD = 0.55     # similarity above this to consider a match
+COSINE_THRESHOLD = 0.40     # similarity above this to consider a match
+                            # (tuned down from 0.55: real camera faces measured
+                            #  ~0.54-0.58 for a match, ~0.03-0.09 for non-matches)
 CONFIRM_FRAMES = 3          # consecutive-frame confirmation rule
 
 # --------------------------------------------------------------------------- #

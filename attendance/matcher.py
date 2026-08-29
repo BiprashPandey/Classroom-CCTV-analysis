@@ -45,7 +45,13 @@ class AttendanceMatcher:
         self._load_gallery(db_path)
 
     def match_frame(self, query_embedding: np.ndarray) -> tuple[str | None, float]:
-        """Return (freshly_confirmed_student_id, best_sim) or (None, best_sim)."""
+        """Return (current_best_student_id, best_sim) for this frame.
+
+        The student id is returned whenever the best match meets the threshold,
+        so display code can keep labeling a matched face on every frame (not just
+        the single frame where a fresh confirmation completes). Callers must
+        dedupe attendance logging themselves (e.g. with a ``confirmed`` set).
+        """
         best_sid, best_sim = None, -1.0
         for sid, gallery_vecs in self._gallery.items():
             sims = self._cosine(query_embedding, gallery_vecs)
@@ -53,7 +59,8 @@ class AttendanceMatcher:
             if top > best_sim:
                 best_sim, best_sid = top, sid
 
-        # Advance the best candidate's streak only if it passes threshold.
+        # Track the confirmation streak but never blank out an otherwise-valid
+        # match. The caller decides whether to log attendance (once per student).
         if best_sid is not None and best_sim >= self.threshold:
             self._streaks[best_sid].append(True)
             for sid in self._gallery:
@@ -61,18 +68,13 @@ class AttendanceMatcher:
                     to_pop = min(len(self._streaks[sid]), 1)
                     for _ in range(to_pop):
                         self._streaks[sid].popleft()
-
-        # Even on a strong but sub-threshold frame, we should decay others.
-        # (Handled above: any non-matching best resets that student's streak.)
-
-        if (
-            best_sid
-            and len(self._streaks[best_sid]) == self.confirm_frames
-            and all(self._streaks[best_sid])
-            and best_sid not in self._confirmed
-        ):
-            self._confirmed.add(best_sid)
-            return best_sid, best_sim  # freshly confirmed -> caller logs attendance
+            if (
+                len(self._streaks[best_sid]) == self.confirm_frames
+                and all(self._streaks[best_sid])
+                and best_sid not in self._confirmed
+            ):
+                self._confirmed.add(best_sid)
+            return best_sid, best_sim
 
         return None, best_sim
 
