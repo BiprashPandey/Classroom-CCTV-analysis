@@ -88,9 +88,4 @@ cli.py               offline command-line driver
 run_api.py / run_ui.py   launcher scripts
 ```
 
-## Responsible deployment note
 
-The guide advises building in data governance from day one: retain only
-aggregate logs (auto-purge raw video after processing), keep behavior logs
-behind an access-controlled admin view, and be transparent to students and
-guardians, consistent with FERPA or your local student-privacy regulations.

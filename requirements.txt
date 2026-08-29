@@ -5,6 +5,10 @@ ultralytics==8.2.60
 insightface==0.7.3
 mediapipe==0.10.14
 
+# Pin transitive deps that otherwise float to versions without Windows wheels
+# for Python 3.10/3.11 (would fail building from source with MSVC errors).
+stringzilla<5.1.2
+
 # Video I/O
 opencv-python==4.10.0.84
 decord==0.6.0
