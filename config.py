@@ -1,0 +1,124 @@
+"""Central configuration for the Classroom Vision Analytics & Attendance System.
+
+All knobs that affect VRAM, accuracy, and pipeline behavior live here so the
+rest of the codebase stays clean. Values are tuned for an RTX 4050 (6 GB
+VRAM) targeting < 4.5 GB peak usage.
+"""
+
+from pathlib import Path
+import json
+import os
+
+# --------------------------------------------------------------------------- #
+# Paths
+# --------------------------------------------------------------------------- #
+BASE_DIR = Path(__file__).resolve().parent
+
+DATA_DIR = BASE_DIR / "data"
+UPLOAD_DIR = BASE_DIR / "data" / "uploads"
+EXPORT_DIR = BASE_DIR / "data" / "exports"
+MODEL_DIR = BASE_DIR / "models"
+
+DB_PATH = DATA_DIR / "classroom_analytics.db"
+
+# --------------------------------------------------------------------------- #
+# Inference runtime
+# --------------------------------------------------------------------------- #
+# Use GPU when available, else fall back to CPU so the system is still usable
+# on machines without an NVIDIA card (slow but functional).
+ORT_PROVIDERS = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+
+# Cap the ONNX Runtime CUDA arena so no single session starves the others.
+# Face models (detector + recognizer) get a smaller cap than behavior models.
+FACE_GPU_MEM_LIMIT = 2 * 1024**3        # 2 GB
+BEHAVIOR_GPU_MEM_LIMIT = 1.5 * 1024**3  # 1.5 GB
+
+# Face detection provider options. `arena_extend_strategy` set to
+# kSameAsRequested prevents ORT's default greedy arena reservation.
+def ort_cuda_options(gpu_mem_limit: int) -> list[dict]:
+    return [
+        {
+            "device_id": 0,
+            "arena_extend_strategy": "kSameAsRequested",
+            "gpu_mem_limit": gpu_mem_limit,
+        },
+        {},
+    ]
+
+
+# --------------------------------------------------------------------------- #
+# Model paths
+# --------------------------------------------------------------------------- #
+# InsightFace model name (pre-downloaded to ~/.insightface or bundled).
+INSIGHTFACE_MODEL_NAME = "buffalo_sc"
+
+YOLO_POSE_MODEL = MODEL_DIR / "yolov8n-pose.pt"
+YOLO_PHONE_MODEL = MODEL_DIR / "yolov8n.pt"
+
+# COCO class id of "cell phone" (only used when the base yolov8n is not a
+# fine-tuned phone detector). If you train a dedicated phone model, set this
+# to None so all classes are considered.
+PHONE_CLASS_ID = 67
+
+# --------------------------------------------------------------------------- #
+# Attendance parameters
+# --------------------------------------------------------------------------- #
+COSINE_THRESHOLD = 0.55     # similarity above this to consider a match
+CONFIRM_FRAMES = 3          # consecutive-frame confirmation rule
+
+# --------------------------------------------------------------------------- #
+# Behavior parameters
+# --------------------------------------------------------------------------- #
+BEHAVIOR_SAMPLE_INTERVAL_SEC = 1.5
+BEHAVIOR_CONFIDENCE_GATE = 0.85
+BEHAVIOR_DEBOUNCE_SEC = 3.0
+
+# --------------------------------------------------------------------------- #
+# Ingestion parameters
+# --------------------------------------------------------------------------- #
+FILE_SAMPLE_STRIDE = 3          # process every Nth frame of an uploaded clip
+LIVE_QUEUE_SIZE = 4             # bounded producer-consumer queue depth
+FACE_DET_SIZE = (640, 640)      # downscale detection input to stay memory-friendly
+
+# --------------------------------------------------------------------------- #
+# Checkpoint / state
+# --------------------------------------------------------------------------- #
+SESSION_STATE_PATH = DATA_DIR / "session_state.json"
+
+def load_session_state() -> dict:
+    if SESSION_STATE_PATH.exists():
+        try:
+            return json.loads(SESSION_STATE_PATH.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            return {}
+    return {}
+
+def save_session_state(state: dict) -> None:
+    SESSION_STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+
+def ensure_dirs() -> None:
+    for d in (UPLOAD_DIR, EXPORT_DIR, MODEL_DIR, DATA_DIR):
+        d.mkdir(parents=True, exist_ok=True)
+
+    # Generate default ort provider options lazily on import.
+    global ORT_PROVIDERS
+    ORT_PROVIDERS = _resolve_providers()
+
+
+def _resolve_providers() -> list:
+    """Return provider option lists. On systems without CUDA, collapse to CPU."""
+    try:
+        import onnxruntime as ort
+
+        available = ort.get_available_providers()
+        providers = []
+        if "CUDAExecutionProvider" in available:
+            providers.append("CUDAExecutionProvider")
+            providers.append("CPUExecutionProvider")
+        else:
+            # CPUExecutionProvider can technically run without any options.
+            providers.append("CPUExecutionProvider")
+        return providers
+    except Exception:
+        return ["CPUExecutionProvider"]

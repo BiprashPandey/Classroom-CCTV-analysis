@@ -1,0 +1,28 @@
+# Inference / ML runtime
+onnxruntime-gpu==1.18.0
+numpy>=1.24,<2.0
+ultralytics==8.2.60
+insightface==0.7.3
+mediapipe==0.10.14
+
+# Video I/O
+opencv-python==4.10.0.84
+decord==0.6.0
+
+# Database
+SQLAlchemy==2.0.31
+
+# Backend API
+fastapi==0.111.1
+uvicorn[standard]==0.30.1
+python-multipart>=0.0.9
+pydantic>=2.0
+
+# Frontend
+streamlit==1.36.0
+requests>=2.31
+
+# Analytics / export
+matplotlib==3.9.1
+pandas==2.2.2
+plotly==5.22.0

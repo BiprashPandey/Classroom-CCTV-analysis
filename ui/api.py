@@ -1,0 +1,389 @@
+"""FastAPI backend for the Classroom Vision Analytics & Attendance System.
+
+Serves REST endpoints for:
+  - student enrollment (single image or folder)
+  - student management (list / delete)
+  - clip upload processing (file mode with progress via GET /jobs/{id})
+  - live session start / stop
+  - analytics retrieval
+"""
+
+import os
+import shutil
+import threading
+import time
+import uuid
+from pathlib import Path
+from typing import Optional
+
+from fastapi import FastAPI, File, UploadFile, Form, HTTPException, BackgroundTasks
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+import config
+from config import ensure_dirs, DB_PATH, UPLOAD_DIR, EXPORT_DIR
+from core.coordinator import PipelineCoordinator
+from core.db_writer import LogWriter
+from attendance.enrollment import Enroller
+from analytics.export import export_clip_summary, student_attendance_report
+from db.init_db import init_db
+from db.models import AttendanceLog, BehaviorLog, ClipAnalyticsSummary, Student
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy import create_engine
+
+import app_context
+
+ensure_dirs()
+app_context.ensure_db()
+
+app = FastAPI(title="Classroom Vision Analytics", version="1.0.0")
+
+# ------------------------------------------------------------------------- #
+# In-memory job registry for background processing + progress reporting.
+# ------------------------------------------------------------------------- #
+JOBS: dict[str, dict] = {}
+JOBS_LOCK = threading.Lock()
+
+
+class JobState:
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+def _new_job():
+    job_id = uuid.uuid4().hex[:12]
+    with JOBS_LOCK:
+        JOBS[job_id] = {
+            "id": job_id,
+            "status": JobState.PENDING,
+            "progress": {"processed": 0, "total": 0},
+            "result": None,
+            "error": None,
+            "type": None,
+        }
+    return job_id
+
+
+def _update_progress(job_id, processed, total):
+    with JOBS_LOCK:
+        if job_id in JOBS:
+            JOBS[job_id]["progress"] = {"processed": processed, "total": total}
+
+
+def _finish_job(job_id, result=None, error=None, status=JobState.COMPLETED):
+    with JOBS_LOCK:
+        if job_id in JOBS:
+            JOBS[job_id]["status"] = status
+            JOBS[job_id]["result"] = result
+            JOBS[job_id]["error"] = error
+
+
+# ------------------------------------------------------------------------- #
+# Models / schema
+# ------------------------------------------------------------------------- #
+class EnrollRequest(BaseModel):
+    student_id: str
+    student_name: str
+    class_section: Optional[str] = None
+
+
+class LiveRequest(BaseModel):
+    camera_index: int = 0
+    session_name: Optional[str] = None
+
+
+class LiveControl(BaseModel):
+    session_id: str
+
+
+# ------------------------------------------------------------------------- #
+# Singleton heavy components (build once per process)
+# ------------------------------------------------------------------------- #
+def get_coordinator():
+    face_app = app_context.get_face_app()
+    matcher = app_context.get_matcher()
+    behavior_engine = _build_behavior_engine()
+    writer = LogWriter(str(DB_PATH))
+    return PipelineCoordinator(face_app, matcher, behavior_engine, writer)
+
+
+_behavior_engine = None
+
+
+def _build_behavior_engine():
+    global _behavior_engine
+    if _behavior_engine is None:
+        from behavior.engine import BehaviorEngine
+        _behavior_engine = BehaviorEngine(
+            pose_model_path=str(config.YOLO_POSE_MODEL),
+            phone_model_path=str(config.YOLO_PHONE_MODEL),
+            sample_interval_sec=config.BEHAVIOR_SAMPLE_INTERVAL_SEC,
+            confidence_gate=config.BEHAVIOR_CONFIDENCE_GATE,
+            debounce_sec=config.BEHAVIOR_DEBOUNCE_SEC,
+        )
+    return _behavior_engine
+
+
+def _get_enroller():
+    return Enroller(db_path=str(DB_PATH), face_app=app_context.get_face_app())
+
+
+# ------------------------------------------------------------------------- #
+# Student management
+# ------------------------------------------------------------------------- #
+@app.get("/health")
+def health():
+    return {"status": "ok", "db": str(DB_PATH)}
+
+
+@app.get("/students")
+def list_students():
+    engine = create_engine(f"sqlite:///{DB_PATH}")
+    Session = sessionmaker(bind=engine)
+    with Session() as session:
+        rows = session.query(Student).all()
+        return [
+            {
+                "id": s.id,
+                "name": s.name,
+                "class_section": s.class_section,
+                "enrolled_at": s.enrolled_at.isoformat() if s.enrolled_at else None,
+            }
+            for s in rows
+        ]
+
+
+@app.post("/enroll/image")
+async def enroll_image(student_id: str = Form(...), student_name: str = Form(...),
+                       class_section: str = Form(None), file: UploadFile = File(...)):
+    try:
+        tmp = UPLOAD_DIR / f"enroll_{uuid.uuid4().hex}.{file.filename.split('.')[-1]}"
+        with open(tmp, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+
+        enroller = _get_enroller()
+        # Store metadata on student row.
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+        engine = create_engine(f"sqlite:///{DB_PATH}")
+        Session = sessionmaker(bind=engine)
+        with Session() as session:
+            existing = session.get(Student, student_id)
+            if existing is None:
+                session.add(Student(id=student_id, name=student_name, class_section=class_section))
+            else:
+                existing.name = student_name
+                existing.class_section = class_section
+            session.commit()
+
+        count = enroller.enroll_from_image(student_id, str(tmp))
+        tmp.unlink(missing_ok=True)
+        app_context.refresh_matcher()
+        return {"student_id": student_id, "faces_enrolled": count}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/enroll/folder")
+async def enroll_folder(body: dict):
+    student_id = body.get("student_id")
+    folder_path = body.get("folder_path")
+    student_name = body.get("student_name", student_id)
+    class_section = body.get("class_section")
+
+    if not student_id or not folder_path:
+        raise HTTPException(status_code=400, detail="student_id and folder_path required")
+    if not Path(folder_path).is_dir():
+        raise HTTPException(status_code=400, detail=f"folder not found: {folder_path}")
+
+    try:
+        engine = create_engine(f"sqlite:///{DB_PATH}")
+        Session = sessionmaker(bind=engine)
+        with Session() as session:
+            existing = session.get(Student, student_id)
+            if existing is None:
+                session.add(Student(id=student_id, name=student_name, class_section=class_section))
+            else:
+                existing.name = student_name or existing.name
+                existing.class_section = class_section or existing.class_section
+            session.commit()
+
+        enroller = _get_enroller()
+        count = enroller.enroll_from_folder(student_id, folder_path)
+        app_context.refresh_matcher()
+        return {"student_id": student_id, "faces_enrolled": count}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/students/{student_id}")
+def delete_student(student_id: str):
+    engine = create_engine(f"sqlite:///{DB_PATH}")
+    Session = sessionmaker(bind=engine)
+    with Session() as session:
+        s = session.get(Student, student_id)
+        if s is None:
+            raise HTTPException(status_code=404, detail="student not found")
+        session.delete(s)
+        session.commit()
+    app_context.refresh_matcher()
+    return {"deleted": student_id}
+
+
+# ------------------------------------------------------------------------- #
+# Clip processing (file mode)
+# ------------------------------------------------------------------------- #
+@app.post("/process/upload")
+async def process_upload(file: UploadFile = File(...)):
+    """Save the upload, kick off background processing, return job id."""
+    job_id = _new_job()
+    JOBS[job_id]["type"] = "file"
+    with JOBS_LOCK:
+        JOBS[job_id]["status"] = JobState.RUNNING
+
+    safe_name = Path(file.filename).name
+    dest = UPLOAD_DIR / f"{uuid.uuid4().hex}_{safe_name}"
+    with open(dest, "wb") as f:
+        shutil.copyfileobj(file.file, f)
+
+    def runner():
+        try:
+            coord = get_coordinator()
+            clip_id, summary = coord.process_clip(
+                str(dest),
+                progress_cb=lambda p, t: _update_progress(job_id, p, t),
+                sample_stride=config.FILE_SAMPLE_STRIDE,
+            )
+            _finish_job(job_id, result={"clip_id": clip_id, **summary})
+        except Exception as e:
+            _finish_job(job_id, error=str(e), status=JobState.FAILED)
+        finally:
+            dest.unlink(missing_ok=True)
+
+    threading.Thread(target=runner, daemon=True).start()
+    return {"job_id": job_id}
+
+
+@app.get("/jobs/{job_id}")
+def get_job(job_id: str):
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return job
+
+
+@app.get("/jobs")
+def list_jobs():
+    with JOBS_LOCK:
+        return list(JOBS.values())
+
+
+# ------------------------------------------------------------------------- #
+# Live mode
+# ------------------------------------------------------------------------- #
+_LIVE_STATE: dict[str, dict] = {}
+_LIVE_LOCK = threading.Lock()
+
+
+@app.post("/live/start")
+def live_start(body: LiveRequest):
+    session_id = f"live_{uuid.uuid4().hex[:6]}"
+    stop_event = threading.Event()
+
+    def runner():
+        try:
+            coord = get_coordinator()
+            coord.run_live(body.camera_index, stop_event, session_id=session_id)
+        except Exception as e:
+            with _LIVE_LOCK:
+                if session_id in _LIVE_STATE:
+                    _LIVE_STATE[session_id]["error"] = str(e)
+                    _LIVE_STATE[session_id]["status"] = "failed"
+        finally:
+            with _LIVE_LOCK:
+                if session_id in _LIVE_STATE:
+                    _LIVE_STATE[session_id]["status"] = "stopped"
+
+    t = threading.Thread(target=runner, daemon=True)
+    with _LIVE_LOCK:
+        _LIVE_STATE[session_id] = {
+            "id": session_id,
+            "camera_index": body.camera_index,
+            "status": "running",
+            "stop_event": stop_event,
+            "thread": t,
+            "error": None,
+        }
+    t.start()
+    return {"session_id": session_id, "status": "running"}
+
+
+@app.post("/live/stop")
+def live_stop(body: LiveControl):
+    with _LIVE_LOCK:
+        state = _LIVE_STATE.get(body.session_id)
+        if state is None:
+            raise HTTPException(status_code=404, detail="live session not found")
+        state["stop_event"].set()
+        return {"session_id": body.session_id, "status": "stopping"}
+
+
+@app.get("/live/sessions")
+def list_live_sessions():
+    with _LIVE_LOCK:
+        return [
+            {
+                "id": s["id"],
+                "camera_index": s["camera_index"],
+                "status": s["status"],
+                "error": s.get("error"),
+            }
+            for s in _LIVE_STATE.values()
+        ]
+
+
+# ------------------------------------------------------------------------- #
+# Analytics
+# ------------------------------------------------------------------------- #
+@app.get("/analytics/clip/{clip_id}")
+def analytics_clip(clip_id: str):
+    report = student_attendance_report(str(DB_PATH), clip_id)
+    if not report["summary"] and not report["attendance"]:
+        raise HTTPException(status_code=404, detail="clip not found")
+    return report
+
+
+@app.get("/analytics/clip/{clip_id}/export")
+def analytics_export(clip_id: str):
+    out_png = EXPORT_DIR / f"{clip_id}_attention.png"
+    out_csv = EXPORT_DIR / f"{clip_id}_attendance.csv"
+    try:
+        export_clip_summary(str(DB_PATH), clip_id, str(out_png), str(out_csv))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    return {"png": str(out_png), "csv": str(out_csv), "exists": out_png.exists()}
+
+
+@app.get("/analytics/all")
+def analytics_all():
+    engine = create_engine(f"sqlite:///{DB_PATH}")
+    Session = sessionmaker(bind=engine)
+    with Session() as session:
+        summaries = session.query(ClipAnalyticsSummary).order_by(
+            ClipAnalyticsSummary.processed_at.desc()
+        ).all()
+        return [
+            {
+                "clip_id": s.clip_id,
+                "source_filename": s.source_filename,
+                "processed_at": s.processed_at.isoformat() if s.processed_at else None,
+                "total_frames_sampled": s.total_frames_sampled,
+                "unique_students_detected": s.unique_students_detected,
+                "attendance_confirmed_count": s.attendance_confirmed_count,
+                "class_attention_index": s.class_attention_index,
+            }
+            for s in summaries
+        ]
