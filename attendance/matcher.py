@@ -47,17 +47,32 @@ class AttendanceMatcher:
     def match_frame(self, query_embedding: np.ndarray) -> tuple[str | None, float]:
         """Return (current_best_student_id, best_sim) for this frame.
 
+        This is a thin wrapper around :meth:`match_frame_with_runnerup`,
+        discarding the runner-up similarity for backward compatibility.
+        """
+        best_sid, best_sim, _ = self.match_frame_with_runnerup(query_embedding)
+        return best_sid, best_sim
+
+    def match_frame_with_runnerup(self, query_embedding: np.ndarray) -> tuple[str | None, float, float]:
+        """Return (best_student_id, best_sim, second_best_sim) for this frame.
+
         The student id is returned whenever the best match meets the threshold,
         so display code can keep labeling a matched face on every frame (not just
         the single frame where a fresh confirmation completes). Callers must
         dedupe attendance logging themselves (e.g. with a ``confirmed`` set).
+        The second-best similarity lets active-learning decide how unambiguous
+        the match is (the gap between best and runner-up).
         """
         best_sid, best_sim = None, -1.0
+        second_sim = -1.0
         for sid, gallery_vecs in self._gallery.items():
             sims = self._cosine(query_embedding, gallery_vecs)
             top = float(np.max(sims))
             if top > best_sim:
+                second_sim = best_sim
                 best_sim, best_sid = top, sid
+            elif top > second_sim:
+                second_sim = top
 
         # Track the confirmation streak but never blank out an otherwise-valid
         # match. The caller decides whether to log attendance (once per student).
@@ -74,9 +89,9 @@ class AttendanceMatcher:
                 and best_sid not in self._confirmed
             ):
                 self._confirmed.add(best_sid)
-            return best_sid, best_sim
+            return best_sid, best_sim, second_sim
 
-        return None, best_sim
+        return None, best_sim, second_sim
 
     @property
     def confirmed_students(self) -> set[str]:

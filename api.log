@@ -3,3 +3,163 @@ INFO:     Waiting for application startup.
 INFO:     Application startup complete.
 INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
 INFO:     127.0.0.1:60956 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61022 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61029 - "POST /live/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61030 - "GET /live/sessions HTTP/1.1" 200 OK
+Applied providers: ['CUDAExecutionProvider', 'CPUExecutionProvider'], with options: {'CUDAExecutionProvider': {'device_id': '0', 'has_user_compute_stream': '0', 'cudnn_conv1d_pad_to_nc1d': '0', 'user_compute_stream': '0', 'gpu_external_alloc': '0', 'gpu_mem_limit': '18446744073709551615', 'enable_cuda_graph': '0', 'gpu_external_free': '0', 'gpu_external_empty_cache': '0', 'arena_extend_strategy': 'kNextPowerOfTwo', 'cudnn_conv_algo_search': 'EXHAUSTIVE', 'do_copy_in_default_stream': '1', 'cudnn_conv_use_max_workspace': '1', 'tunable_op_enable': '0', 'tunable_op_tuning_enable': '0', 'tunable_op_max_tuning_duration_ms': '0', 'enable_skip_layer_norm_strict_mode': '0', 'prefer_nhwc': '0', 'use_ep_level_unified_stream': '0', 'use_tf32': '1'}, 'CPUExecutionProvider': {}}
+find model: C:\Users\bipra/.insightface\models\buffalo_sc\det_500m.onnx detection [1, 3, '?', '?'] 127.5 128.0
+Applied providers: ['CUDAExecutionProvider', 'CPUExecutionProvider'], with options: {'CUDAExecutionProvider': {'device_id': '0', 'has_user_compute_stream': '0', 'cudnn_conv1d_pad_to_nc1d': '0', 'user_compute_stream': '0', 'gpu_external_alloc': '0', 'gpu_mem_limit': '18446744073709551615', 'enable_cuda_graph': '0', 'gpu_external_free': '0', 'gpu_external_empty_cache': '0', 'arena_extend_strategy': 'kNextPowerOfTwo', 'cudnn_conv_algo_search': 'EXHAUSTIVE', 'do_copy_in_default_stream': '1', 'cudnn_conv_use_max_workspace': '1', 'tunable_op_enable': '0', 'tunable_op_tuning_enable': '0', 'tunable_op_max_tuning_duration_ms': '0', 'enable_skip_layer_norm_strict_mode': '0', 'prefer_nhwc': '0', 'use_ep_level_unified_stream': '0', 'use_tf32': '1'}, 'CPUExecutionProvider': {}}
+INFO:     127.0.0.1:53535 - "GET /live/stream/live_a3edcc HTTP/1.1" 200 OK
+find model: C:\Users\bipra/.insightface\models\buffalo_sc\w600k_mbf.onnx recognition ['None', 3, 112, 112] 127.5 127.5
+set det-size: (640, 640)
+INFO:     127.0.0.1:53551 - "GET /live/sessions HTTP/1.1" 200 OK
+C:\Users\bipra\OneDrive\Desktop\Classroom-CCTV-analysis\.venv\Lib\site-packages\insightface\utils\face_align.py:23: FutureWarning: `estimate` is deprecated since version 0.26 and will be removed in version 2.2. Please use `SimilarityTransform.from_estimate` class constructor instead.
+  tform.estimate(lmk, dst)
+INFO:     127.0.0.1:53554 - "GET /live/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58151 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58457 - "POST /live/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58458 - "GET /live/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54479 - "GET /live/stream/live_a8212c HTTP/1.1" 200 OK
+Ultralytics YOLOv8.2.60 🚀 Python-3.11.15 torch-2.3.1+cpu CPU (AMD Ryzen 7 7445HS w/ Radeon 740M Graphics)
+YOLOv8n summary (fused): 168 layers, 3,151,904 parameters, 0 gradients, 8.7 GFLOPs
+INFO:     127.0.0.1:58196 - "GET /live/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58197 - "POST /live/stop HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58201 - "GET /analytics/all HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58202 - "GET /analytics/clip/live_a8212c HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57524 - "GET /students HTTP/1.1" 200 OK
+C:\Users\bipra\OneDrive\Desktop\Classroom-CCTV-analysis\.venv\Lib\site-packages\insightface\utils\face_align.py:23: FutureWarning: `estimate` is deprecated since version 0.26 and will be removed in version 2.2. Please use `SimilarityTransform.from_estimate` class constructor instead.
+  tform.estimate(lmk, dst)
+INFO:     127.0.0.1:57554 - "POST /enroll/folder HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57555 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57613 - "POST /enroll/folder HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57614 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54867 - "POST /enroll/folder HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54868 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54875 - "POST /live/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54876 - "GET /live/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52484 - "GET /live/stream/live_40d80b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52548 - "GET /live/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52549 - "POST /live/stop HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52553 - "GET /analytics/all HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52554 - "GET /analytics/clip/live_40d80b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52563 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60961 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53228 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57108 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65272 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57654 - "GET /docs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54127 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61256 - "POST /live/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61257 - "GET /live/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65067 - "GET /live/stream/live_8d697e HTTP/1.1" 200 OK
+C:\Users\bipra\OneDrive\Desktop\Classroom-CCTV-analysis\.venv\Lib\site-packages\insightface\utils\face_align.py:23: FutureWarning: `estimate` is deprecated since version 0.26 and will be removed in version 2.2. Please use `SimilarityTransform.from_estimate` class constructor instead.
+  tform.estimate(lmk, dst)
+INFO:     127.0.0.1:65203 - "GET /live/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65204 - "POST /live/stop HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65208 - "GET /analytics/all HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65209 - "GET /analytics/clip/live_8d697e HTTP/1.1" 200 OK
+C:\Users\bipra\OneDrive\Desktop\Classroom-CCTV-analysis\.venv\Lib\site-packages\insightface\utils\face_align.py:23: FutureWarning: `estimate` is deprecated since version 0.26 and will be removed in version 2.2. Please use `SimilarityTransform.from_estimate` class constructor instead.
+  tform.estimate(lmk, dst)
+INFO:     127.0.0.1:65272 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65338 - "POST /process/upload HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65339 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65341 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65344 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65345 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54217 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54218 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54221 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54222 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54225 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54226 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54229 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54230 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54233 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54234 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54237 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54238 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54241 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54242 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54245 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54246 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54249 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54250 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54253 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54254 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54257 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54258 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54261 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54262 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54265 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54266 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54269 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54270 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54273 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54274 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54277 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54278 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54281 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54282 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54285 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54286 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57775 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57776 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57779 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57780 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57783 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63662 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63665 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63666 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63669 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63670 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63673 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63674 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63677 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63678 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63681 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63682 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63685 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63686 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63689 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63690 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63693 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63695 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63698 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63699 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63702 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63703 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63706 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63707 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63710 - "GET /jobs/bbd315feeca4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63717 - "GET /analytics/all HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63718 - "GET /analytics/clip/clip_ff53587c HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64107 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64147 - "POST /live/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64148 - "GET /live/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53485 - "GET /live/stream/live_f0500f HTTP/1.1" 200 OK
+C:\Users\bipra\OneDrive\Desktop\Classroom-CCTV-analysis\.venv\Lib\site-packages\insightface\utils\face_align.py:23: FutureWarning: `estimate` is deprecated since version 0.26 and will be removed in version 2.2. Please use `SimilarityTransform.from_estimate` class constructor instead.
+  tform.estimate(lmk, dst)
+INFO:     127.0.0.1:62847 - "POST /live/start HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62848 - "GET /live/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54976 - "GET /live/stream/live_ab8835 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54983 - "GET /live/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54984 - "POST /live/stop HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53034 - "GET /analytics/all HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53036 - "GET /analytics/clip/live_ab8835 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53043 - "GET /analytics/all HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53044 - "GET /analytics/clip/clip_ff53587c HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53054 - "GET /analytics/all HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53055 - "GET /analytics/clip/clip_ff53587c HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53056 - "GET /analytics/clip/clip_ff53587c/export HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63134 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63947 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63948 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63951 - "POST /enroll/folder HTTP/1.1" 400 Bad Request
+INFO:     127.0.0.1:63952 - "GET /students HTTP/1.1" 200 OK
+C:\Users\bipra\OneDrive\Desktop\Classroom-CCTV-analysis\.venv\Lib\site-packages\insightface\utils\face_align.py:23: FutureWarning: `estimate` is deprecated since version 0.26 and will be removed in version 2.2. Please use `SimilarityTransform.from_estimate` class constructor instead.
+  tform.estimate(lmk, dst)
+INFO:     127.0.0.1:63953 - "POST /enroll/folder HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63954 - "GET /students HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63955 - "GET /analytics/all HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63956 - "GET /analytics/clip/live_ab8835 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63958 - "GET /students HTTP/1.1" 200 OK

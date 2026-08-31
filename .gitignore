@@ -17,3 +17,6 @@ models/*.pt
 Thumbs.db
 /studentDetails
 /data
+
+explainedEverything.md
+projectGuide.md

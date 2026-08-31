@@ -44,7 +44,10 @@ def api(path, method="GET", **kwargs):
 # -------------------------------------------------------------------------- #
 # Sidebar navigation
 # -------------------------------------------------------------------------- #
-page = st.sidebar.radio("Navigation", ["Enrollment", "Clip Analysis", "Live Mode", "Analytics"])
+page = st.sidebar.radio(
+    "Navigation",
+    ["Enrollment", "Student Photos", "Clip Analysis", "Live Mode", "Attendance Sheet", "Analytics", "Active Learning Review"],
+)
 
 # -------------------------------------------------------------------------- #
 # Enrollment
@@ -99,6 +102,50 @@ if page == "Enrollment":
             if col2.button("Delete", key=f"del_{s['id']}"):
                 api(f"/students/{s['id']}", method="DELETE")
                 st.rerun()
+
+# -------------------------------------------------------------------------- #
+# Student Photos
+# -------------------------------------------------------------------------- #
+elif page == "Student Photos":
+    st.header("Student Photos")
+
+    students = api("/students") or []
+    if not students:
+        st.info("No students enrolled yet. Enroll a student first.")
+    else:
+        id_to_name = {s["id"]: s["name"] for s in students}
+        sel_id = st.selectbox("Select student", list(id_to_name.keys()),
+                              format_func=lambda sid: f"{sid} - {id_to_name[sid]}")
+
+        col_add, _ = st.columns([3, 1])
+        with col_add:
+            uploads = st.file_uploader("Add new photos",
+                                       type=["jpg", "jpeg", "png"],
+                                       accept_multiple_files=True)
+            if uploads and st.button("Upload selected"):
+                for up in uploads:
+                    files = {"file": (up.name, up.getvalue())}
+                    api(f"/students/{sel_id}/photos", method="POST", files=files)
+                st.success("Uploaded.")
+                st.rerun()
+
+        st.divider()
+        photos = api(f"/students/{sel_id}/photos") or []
+        if not photos:
+            st.warning("This student has 0 enrolled photos and will not be matched.")
+        else:
+            st.write(f"**{len(photos)}** photo(s) on file")
+            cols = st.columns(4)
+            for i, p in enumerate(photos):
+                with cols[i % 4]:
+                    st.image(f"{API_BASE}/students/{sel_id}/photos/{p['filename']}",
+                             width=150,
+                             caption=p["filename"])
+                    if st.button("Delete", key=f"delphoto_{sel_id}_{p['filename']}"):
+                        api(f"/students/{sel_id}/photos/{p['filename']}", method="DELETE")
+                        st.rerun()
+            if len(photos) <= 1:
+                st.caption("Deleting the last photo means this student will not be matched.")
 
 # -------------------------------------------------------------------------- #
 # Clip Analysis
@@ -179,10 +226,74 @@ elif page == "Live Mode":
             )
             st.caption("Live feed (green = known student, orange = unknown)")
 
+            attention_placeholder = st.empty()
+            attention_data = api(f"/live/attention/{sid}")
+            if attention_data:
+                attention_placeholder.table(attention_data)
+
             if st.button("Stop Live Session"):
                 api("/live/stop", method="POST", json={"session_id": sid})
                 st.session_state.live_session = None
                 st.rerun()
+
+# -------------------------------------------------------------------------- #
+# Attendance Sheet
+# -------------------------------------------------------------------------- #
+elif page == "Attendance Sheet":
+    st.header("Attendance Sheet")
+
+    with st.form("attendance_sheet"):
+        st.subheader("Daily Attendance")
+        date_range = st.date_input("Date range", value=())
+        compute_daily = st.form_submit_button("Compute Daily Attendance")
+        compute_overall = st.form_submit_button("Compute Overall Attendance")
+
+    if compute_daily:
+        api("/attendance/daily/compute", method="POST")
+        st.success("Daily attendance computed.")
+
+    if compute_overall:
+        api("/attendance/overall/compute", method="POST")
+        st.success("Overall attendance computed.")
+
+    st.divider()
+    st.subheader("Daily Sheet Grid")
+    today = date_range
+    if len(today) == 2:
+        start, end = today[0].isoformat(), today[1].isoformat()
+        daily = api(f"/attendance/daily/range?start={start}&end={end}") or []
+    else:
+        daily = api("/attendance/daily") or []
+
+    if daily:
+        import pandas as pd
+        df = pd.DataFrame(daily)
+        if not df.empty and "date" in df.columns:
+            pivot = df.pivot_table(
+                index="name", columns="date", values="present",
+                aggfunc="first", fill_value=False,
+            )
+            display = pivot.copy()
+            for col in display.columns:
+                display[col] = display[col].map(lambda v: "✅" if v else "❌")
+            st.dataframe(display)
+        st.caption("Attention % per student (where available)")
+        att_df = df[["name", "attention_pct"]].dropna()
+        if not att_df.empty:
+            st.dataframe(att_df.groupby("name", as_index=False).mean().round(1))
+    else:
+        st.info("No attendance records in selected range.")
+
+    st.divider()
+    st.subheader("Overall Attendance Summary")
+    overall = api("/attendance/overall")
+    if overall:
+        st.dataframe(overall)
+        csv = pd.DataFrame(overall).to_csv(index=False)
+        st.download_button("Download CSV", data=csv,
+                           file_name="overall_attendance.csv", mime="text/csv")
+    else:
+        st.info("No overall summary yet. Click 'Compute Overall Attendance'.")
 
 # -------------------------------------------------------------------------- #
 # Analytics
@@ -220,3 +331,51 @@ elif page == "Analytics":
             result = api(f"/analytics/clip/{sel}/export")
             if result:
                 st.success(f"Exported: PNG={result['png']}, CSV={result['csv']}")
+
+# -------------------------------------------------------------------------- #
+# Active Learning Review
+# -------------------------------------------------------------------------- #
+elif page == "Active Learning Review":
+    st.header("Active Learning Review")
+
+    with st.expander("Active Learning Settings", expanded=False):
+        mode = st.radio(
+            "Capture mode",
+            ["review", "auto"],
+            index=0,
+            help="review = teacher approves each candidate; auto = accept automatically",
+        )
+        if st.button("Save settings"):
+            import config as cfg
+            state = cfg.load_session_state()
+            state["ACTIVE_LEARNING_MODE"] = mode
+            cfg.save_session_state(state)
+            st.success(f"Active learning mode set to '{mode}'.")
+
+    st.divider()
+    pending = api("/active-learning/pending") or []
+    if not pending:
+        st.info("No pending active-learning suggestions.")
+    else:
+        st.write(f"**{len(pending)}** suggestion(s) awaiting review.")
+        for p in pending:
+            col_img, col_info, col_btn = st.columns([2, 3, 2])
+            with col_img:
+                st.image(f"{API_BASE}/active-learning/pending/{p['id']}/image",
+                         width=180,
+                         caption=f"{p['name']}")
+            with col_info:
+                st.write(f"**Student:** {p['name']} ({p['student_id']})")
+                st.write(f"Similarity: {p['similarity_score']}")
+                st.write(f"Streak: {p['streak_len']} consecutive frames")
+                st.write(f"Margin gap: {p['margin_gap']}")
+                st.write(f"Detector confidence: {p['det_score']}")
+                st.caption(f"Flagged: {p.get('created_at')}")
+            with col_btn:
+                if st.button("Approve", key=f"al_approve_{p['id']}"):
+                    api(f"/active-learning/{p['id']}/approve", method="POST")
+                    st.rerun()
+                if st.button("Reject", key=f"al_reject_{p['id']}"):
+                    api(f"/active-learning/{p['id']}/reject", method="POST")
+                    st.rerun()
+            st.divider()

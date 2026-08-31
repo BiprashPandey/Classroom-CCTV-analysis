@@ -11,6 +11,9 @@ from sqlalchemy import (
     ForeignKey,
     LargeBinary,
     Text,
+    Boolean,
+    Date,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import declarative_base, relationship
 
@@ -81,3 +84,68 @@ class ClipAnalyticsSummary(Base):
     attendance_confirmed_count = Column(Integer, nullable=False)
     class_attention_index = Column(Float, nullable=True)  # 0-100
     notes = Column(Text, nullable=True)
+
+
+class DailyAttendance(Base):
+    """One row per student per calendar day (append-only daily ledger).
+
+    ``present`` reflects whether any attendance log (across all sessions that
+    day) confirmed the student. ``attention_pct`` is the mean of that day's
+    'attentive' behavior events. ``source_session_ids`` is an audit trail of
+    the clip/session ids that contributed.
+    """
+
+    __tablename__ = "daily_attendance"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    student_id = Column(String, ForeignKey("students.id"), nullable=False)
+    date = Column(Date, nullable=False)
+    present = Column(Boolean, nullable=False, default=False)
+    attention_pct = Column(Float, nullable=True)
+    source_session_ids = Column(String, nullable=True)
+    computed_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    __table_args__ = (UniqueConstraint("student_id", "date", name="uq_student_date"),)
+
+
+class OverallAttendanceSummary(Base):
+    """Materialized rollup of the daily attendance ledger, one row per student.
+
+    Recomputed on demand by ``attendance/rollup.compute_overall_attendance``.
+    ``total_days_tracked`` is the count of distinct calendar days the class was
+    in session (any student logged that day), so absent students are correctly
+    penalized rather than excluded from the denominator.
+    """
+
+    __tablename__ = "overall_attendance_summary"
+
+    student_id = Column(String, ForeignKey("students.id"), primary_key=True)
+    total_days_tracked = Column(Integer, nullable=False)
+    days_present = Column(Integer, nullable=False)
+    attendance_pct = Column(Float, nullable=False)
+    avg_attention_pct = Column(Float, nullable=True)
+    last_computed_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class PendingEmbeddingSuggestion(Base):
+    """A candidate gallery embedding awaiting teacher review.
+
+    Auto-captured from low-score-but-certain matches (active learning).
+    ``status`` is pending / approved / rejected. The saved crop lives under
+    ``frame_image_path`` for teacher review.
+    """
+
+    __tablename__ = "pending_embedding_suggestions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    student_id = Column(String, ForeignKey("students.id"), nullable=False)
+    embedding = Column(LargeBinary, nullable=False)
+    dim = Column(Integer, nullable=False, default=512)
+    frame_image_path = Column(String, nullable=False)
+    similarity_score = Column(Float, nullable=False)
+    streak_len = Column(Integer, nullable=False)
+    margin_gap = Column(Float, nullable=False)
+    det_score = Column(Float, nullable=False)
+    status = Column(String, nullable=False, default="pending")
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    reviewed_at = Column(DateTime, nullable=True)

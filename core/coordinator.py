@@ -5,12 +5,14 @@ import os
 import threading
 import uuid
 import time
+from collections import defaultdict
 
 import numpy as np
 
 from ingestion.file_source import FileClipSource
 from ingestion.live_source import LiveCameraSource
 from attendance.matcher import AttendanceMatcher
+from attendance.active_learning import ActiveLearningTracker
 
 
 class PipelineCoordinator:
@@ -24,11 +26,13 @@ class PipelineCoordinator:
     """
 
     def __init__(self, face_app, matcher: AttendanceMatcher,
-                 behavior_engine, log_writer, db_path: str = None):
+                 behavior_engine, log_writer, db_path: str = None,
+                 active_learning_tracker: ActiveLearningTracker = None):
         self.face_app = face_app
         self.matcher = matcher
         self.behavior_engine = behavior_engine
         self.log_writer = log_writer
+        self.active_learning_tracker = active_learning_tracker
 
     # ------------------------------------------------------------------ file
     def process_clip(self, file_path: str, clip_id: str = None,
@@ -57,7 +61,7 @@ class PipelineCoordinator:
                     emb = getattr(face, "normed_embedding", None)
                     if emb is None:
                         continue
-                    sid, sim = self.matcher.match_frame(emb)
+                    sid, sim, runner_up_sim = self.matcher.match_frame_with_runnerup(emb)
                     if sid:
                         detected_sids.add(sid)
                         if sid not in confirmed_sids:
@@ -75,6 +79,14 @@ class PipelineCoordinator:
                         if label:
                             behavior_counts[label] = behavior_counts.get(label, 0) + 1
                             self.log_writer.log_behavior(clip_id, sid, ts, label)
+
+                    if sid and self.active_learning_tracker is not None:
+                        x1, y1, x2, y2 = (int(v) for v in face.bbox[:4])
+                        self.active_learning_tracker.observe(
+                            sid, sim, runner_up_sim,
+                            float(getattr(face, "det_score", 0.0) or 0.0),
+                            frame, (x1, y1, x2, y2),
+                        )
 
                 processed += 1
                 if progress_cb:
@@ -96,6 +108,7 @@ class PipelineCoordinator:
         )
 
         self._purge_gpu_memory()
+        self._run_daily_attendance_best_effort()
         return clip_id, {
             "clip_id": clip_id,
             "frames_processed": processed,
@@ -124,6 +137,9 @@ class PipelineCoordinator:
         processed = 0
         confirmed_sids: set[str] = set()
         behavior_counts: dict[str, int] = {}
+        attention_stats: dict[str, dict] = defaultdict(
+            lambda: {"attentive_frames": 0, "total_frames": 0}
+        )
 
         try:
             for idx, ts, frame in source.frames():
@@ -141,20 +157,34 @@ class PipelineCoordinator:
                         continue
                     # Default matplotlib [x1,y1,x2,y2].
                     x1, y1, x2, y2 = (int(v) for v in face.bbox[:4])
-                    sid, sim = self.matcher.match_frame(emb)
+                    sid, sim, runner_up_sim = self.matcher.match_frame_with_runnerup(emb)
+
+                    orientation = None
+                    if sid:
+                        orientation = self.behavior_engine.head_orientation(
+                            frame,
+                            upstream_confidence=float(getattr(face, "det_score", 0.0) or 0.0),
+                            track_id=sid,
+                        )
+
+                    attention_pct = None
+                    if sid:
+                        stats = attention_stats[sid]
+                        if orientation:
+                            stats["total_frames"] += 1
+                            if orientation == "attentive":
+                                stats["attentive_frames"] += 1
+                        attention_pct = round(
+                            100.0 * stats["attentive_frames"] / max(stats["total_frames"], 1), 1
+                        )
+
                     detections.append({
                         "bbox": (x1, y1, x2, y2),
+                        "sid": sid,
                         "name": name_resolver(sid) if (sid and name_resolver) else None,
                         "similarity": float(sim),
-                        "orientation": (
-                            self.behavior_engine.head_orientation(
-                                frame,
-                                upstream_confidence=float(getattr(face, "det_score", 0.0) or 0.0),
-                                track_id=sid,
-                            )
-                            if sid
-                            else None
-                        ),
+                        "attention_pct": attention_pct,
+                        "orientation": orientation,
                     })
                     if sid:
                         if sid not in confirmed_sids:
@@ -168,6 +198,13 @@ class PipelineCoordinator:
                         if label:
                             behavior_counts[label] = behavior_counts.get(label, 0) + 1
                             self.log_writer.log_behavior(session_id, sid, ts, label)
+
+                        if self.active_learning_tracker is not None:
+                            self.active_learning_tracker.observe(
+                                sid, sim, runner_up_sim,
+                                float(getattr(face, "det_score", 0.0) or 0.0),
+                                frame, (x1, y1, x2, y2),
+                            )
 
                 if frame_cb is not None:
                     annotated = self._annotate_live_frame(frame, detections)
@@ -195,7 +232,23 @@ class PipelineCoordinator:
             attendance_confirmed_count=len(confirmed_sids),
             class_attention_index=attention_index,
         )
+
+        self._run_daily_attendance_best_effort()
         return session_id
+
+    def _run_daily_attendance_best_effort(self):
+        """Best-effort, non-blocking daily attendance rollup after a session.
+
+        Keeps the attendance sheet current without requiring a manual trigger.
+        Failures are swallowed so they never break the pipeline exit path.
+        """
+        try:
+            from attendance.rollup import compute_daily_attendance
+            db_path = getattr(self.log_writer, "db_path", None) if self.log_writer else None
+            if db_path:
+                compute_daily_attendance(db_path)
+        except Exception:
+            pass
 
     def _annotate_live_frame(self, frame, detections):
         """Draw green boxes + names onto a copy of the frame for the UI."""
@@ -211,6 +264,9 @@ class PipelineCoordinator:
             orientation = det.get("orientation")
             if orientation:
                 label = f"{label} ({orientation})"
+            attention_pct = det.get("attention_pct")
+            if attention_pct is not None:
+                label = f"{label} {attention_pct}%"
             cv2.putText(annotated, label, (x1, max(y1 - 6, 18)),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2, cv2.LINE_AA)
         return annotated
