@@ -82,8 +82,6 @@ class ActiveLearningTracker:
         streak = len(window)
         if streak < self.min_streak:
             return
-        if sid in self._flagged:
-            return
 
         recent = list(window)[-self.min_streak:]
         sims = [e[0] for e in recent]
@@ -135,9 +133,13 @@ class ActiveLearningTracker:
         try:
             crop, crop_relpath, embedding = self._capture(frame, bbox)
         except Exception:
+            with self._lock:
+                self._flagged.discard(sid)
             return
 
         if embedding is None:
+            with self._lock:
+                self._flagged.discard(sid)
             return
 
         if self.mode == "auto":
@@ -146,6 +148,13 @@ class ActiveLearningTracker:
         else:
             self._queue_pending(sid, embedding, crop_relpath, sim,
                                 len(recent), gap, det_score)
+
+        # Clear this student's window so another candidate requires a fresh
+        # streak (natural spacing) rather than spamming every frame. The daily
+        # cap bounds the total per session.
+        with self._lock:
+            self._window[sid].clear()
+            self._flagged.discard(sid)
 
     def _capture(self, frame, bbox):
         """Crop the face region, save it, and re-run the recognizer on it.

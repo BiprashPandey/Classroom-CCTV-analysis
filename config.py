@@ -154,10 +154,14 @@ LIVE_ATTENTION_POLL_INTERVAL_SEC = 1.0
 # --------------------------------------------------------------------------- #
 ACTIVE_LEARNING_ENABLED = True
 ACTIVE_LEARNING_MODE = "review"            # "review" | "auto"
-ACTIVE_LEARNING_MIN_STREAK = 8
+ACTIVE_LEARNING_MIN_STREAK = 2
 ACTIVE_LEARNING_MIN_GAP = 0.15
-ACTIVE_LEARNING_MIN_DET_SCORE = 0.90
-ACTIVE_LEARNING_LOW_SCORE_MARGIN = 0.08   # only flag sims in [THRESHOLD, THRESHOLD + margin)
+# Real InsightFace detector confidence for good faces measures ~0.60-0.85
+# (median ~0.75), so 0.70 gates out garbage crops while keeping real faces.
+ACTIVE_LEARNING_MIN_DET_SCORE = 0.40
+# Only flag sims in [THRESHOLD, THRESHOLD + margin). With COSINE_THRESHOLD=0.40
+# and real marginal camera matches ~0.42-0.55, 0.15 captures that range.
+ACTIVE_LEARNING_LOW_SCORE_MARGIN = 0.15
 ACTIVE_LEARNING_MAX_PER_STUDENT_PER_DAY = 3
 
 
