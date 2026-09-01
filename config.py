@@ -17,7 +17,6 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 UPLOAD_DIR = BASE_DIR / "data" / "uploads"
 EXPORT_DIR = BASE_DIR / "data" / "exports"
-MODEL_DIR = BASE_DIR / "models"
 STUDENT_PHOTO_DIR = DATA_DIR / "student_photos"
 ACTIVE_LEARNING_CROP_DIR = DATA_DIR / "active_learning_crops"
 
@@ -74,9 +73,7 @@ _add_nvidia_dll_dirs_to_path()
 ORT_PROVIDERS = ["CUDAExecutionProvider", "CPUExecutionProvider"]
 
 # Cap the ONNX Runtime CUDA arena so no single session starves the others.
-# Face models (detector + recognizer) get a smaller cap than behavior models.
 FACE_GPU_MEM_LIMIT = 2 * 1024**3        # 2 GB
-BEHAVIOR_GPU_MEM_LIMIT = 1.5 * 1024**3  # 1.5 GB
 
 # Face detection provider options. `arena_extend_strategy` set to
 # kSameAsRequested prevents ORT's default greedy arena reservation.
@@ -97,14 +94,6 @@ def ort_cuda_options(gpu_mem_limit: int) -> list[dict]:
 # InsightFace model name (pre-downloaded to ~/.insightface or bundled).
 INSIGHTFACE_MODEL_NAME = "buffalo_sc"
 
-YOLO_POSE_MODEL = MODEL_DIR / "yolov8n-pose.pt"
-YOLO_PHONE_MODEL = MODEL_DIR / "yolov8n.pt"
-
-# COCO class id of "cell phone" (only used when the base yolov8n is not a
-# fine-tuned phone detector). If you train a dedicated phone model, set this
-# to None so all classes are considered.
-PHONE_CLASS_ID = 67
-
 # --------------------------------------------------------------------------- #
 # Attendance parameters
 # --------------------------------------------------------------------------- #
@@ -112,13 +101,6 @@ COSINE_THRESHOLD = 0.40     # similarity above this to consider a match
                             # (tuned down from 0.55: real camera faces measured
                             #  ~0.54-0.58 for a match, ~0.03-0.09 for non-matches)
 CONFIRM_FRAMES = 3          # consecutive-frame confirmation rule
-
-# --------------------------------------------------------------------------- #
-# Behavior parameters
-# --------------------------------------------------------------------------- #
-BEHAVIOR_SAMPLE_INTERVAL_SEC = 1.5
-BEHAVIOR_CONFIDENCE_GATE = 0.85
-BEHAVIOR_DEBOUNCE_SEC = 3.0
 
 # --------------------------------------------------------------------------- #
 # Ingestion parameters
@@ -145,11 +127,6 @@ def save_session_state(state: dict) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Live attention polling
-# --------------------------------------------------------------------------- #
-LIVE_ATTENTION_POLL_INTERVAL_SEC = 1.0
-
-# --------------------------------------------------------------------------- #
 # Active learning parameters
 # --------------------------------------------------------------------------- #
 ACTIVE_LEARNING_ENABLED = True
@@ -166,7 +143,7 @@ ACTIVE_LEARNING_MAX_PER_STUDENT_PER_DAY = 3
 
 
 def ensure_dirs() -> None:
-    for d in (UPLOAD_DIR, EXPORT_DIR, MODEL_DIR, DATA_DIR, STUDENT_PHOTO_DIR, ACTIVE_LEARNING_CROP_DIR):
+    for d in (UPLOAD_DIR, EXPORT_DIR, DATA_DIR, STUDENT_PHOTO_DIR, ACTIVE_LEARNING_CROP_DIR):
         d.mkdir(parents=True, exist_ok=True)
 
     # Generate default ort provider options lazily on import.

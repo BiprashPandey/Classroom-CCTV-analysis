@@ -1,11 +1,10 @@
-"""Writes attendance / behavior events and clip summaries to SQLite."""
+"""Writes attendance events and clip summaries to SQLite."""
 
 import threading
 
 from db.init_db import get_engine
 from db.models import (
     AttendanceLog,
-    BehaviorLog,
     ClipAnalyticsSummary,
 )
 from sqlalchemy.orm import sessionmaker
@@ -34,24 +33,6 @@ class LogWriter:
             ))
             session.commit()
 
-    def log_behavior(
-        self,
-        clip_id: str,
-        student_id: str | None,
-        ts: float,
-        label: str,
-        duration_sec: float | None = None,
-    ) -> None:
-        with self._lock, self._session_factory() as session:
-            session.add(BehaviorLog(
-                clip_id=clip_id,
-                student_id=student_id,
-                timestamp_sec=ts,
-                label=label,
-                duration_sec=duration_sec,
-            ))
-            session.commit()
-
     def finalize_clip_summary(
         self,
         clip_id: str,
@@ -59,7 +40,6 @@ class LogWriter:
         total_frames_sampled: int,
         unique_students_detected: int,
         attendance_confirmed_count: int,
-        class_attention_index: float | None,
         notes: str | None = None,
     ) -> None:
         with self._lock, self._session_factory() as session:
@@ -71,6 +51,5 @@ class LogWriter:
             summary.total_frames_sampled = total_frames_sampled
             summary.unique_students_detected = unique_students_detected
             summary.attendance_confirmed_count = attendance_confirmed_count
-            summary.class_attention_index = class_attention_index
             summary.notes = notes
             session.commit()

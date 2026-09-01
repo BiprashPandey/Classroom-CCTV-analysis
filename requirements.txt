@@ -1,11 +1,9 @@
 # Inference / ML runtime
 onnxruntime-gpu==1.18.0
 numpy>=1.24,<2.0
-ultralytics==8.2.60
 
-# PyTorch pinned to match the README's export toolchain. Newer PyTorch (>=2.6)
-# defaults torch.load to weights_only=True, which breaks ultralytics 8.2.60
-# loading its .pt checkpoints ("Weights only load failed").
+# PyTorch is used by the coordinator's CUDA cache purge and InsightFace's
+# tensor ops. Kept on the known-good 2.3.x line used by this project.
 torch==2.3.1
 torchvision==0.18.1
 

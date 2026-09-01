@@ -4,7 +4,7 @@ Provides:
   - Enrollment (single image upload, or server folder path)
   - Clip upload + processing with progress bar
   - Live camera session control
-  - Analytics dashboard (attendance + behavior for processed clips)
+  - Analytics dashboard (attendance for processed clips)
 """
 
 import time
@@ -226,11 +226,6 @@ elif page == "Live Mode":
             )
             st.caption("Live feed (green = known student, orange = unknown)")
 
-            attention_placeholder = st.empty()
-            attention_data = api(f"/live/attention/{sid}")
-            if attention_data:
-                attention_placeholder.table(attention_data)
-
             if st.button("Stop Live Session"):
                 api("/live/stop", method="POST", json={"session_id": sid})
                 st.session_state.live_session = None
@@ -277,10 +272,6 @@ elif page == "Attendance Sheet":
             for col in display.columns:
                 display[col] = display[col].map(lambda v: "✅" if v else "❌")
             st.dataframe(display)
-        st.caption("Attention % per student (where available)")
-        att_df = df[["name", "attention_pct"]].dropna()
-        if not att_df.empty:
-            st.dataframe(att_df.groupby("name", as_index=False).mean().round(1))
     else:
         st.info("No attendance records in selected range.")
 
@@ -316,21 +307,20 @@ elif page == "Analytics":
             if summary:
                 s = summary[0]
                 st.subheader("Summary")
-                c1, c2, c3, c4 = st.columns(4)
+                c1, c2, c3 = st.columns(3)
                 c1.metric("Frames Sampled", s.get("total_frames_sampled"))
                 c2.metric("Unique Students", s.get("unique_students_detected"))
                 c3.metric("Attendance Confirmed", s.get("attendance_confirmed_count"))
-                c4.metric("Attention Index", f"{s.get('class_attention_index')}%")
 
             attendance = report["attendance"]
             if attendance:
                 st.subheader("Confirmed Attendance")
                 st.table(attendance)
 
-        if st.button("Export charts + CSV"):
+        if st.button("Export attendance CSV"):
             result = api(f"/analytics/clip/{sel}/export")
             if result:
-                st.success(f"Exported: PNG={result['png']}, CSV={result['csv']}")
+                st.success(f"Exported: CSV={result['csv']}")
 
 # -------------------------------------------------------------------------- #
 # Active Learning Review

@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Optional
 
 import cv2
-import numpy as np
 from starlette.responses import Response, StreamingResponse, FileResponse
 
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, BackgroundTasks
@@ -31,7 +30,7 @@ from core.db_writer import LogWriter
 from attendance.enrollment import Enroller
 from analytics.export import export_clip_summary, student_attendance_report
 from db.init_db import init_db
-from db.models import AttendanceLog, BehaviorLog, ClipAnalyticsSummary, Student
+from db.models import AttendanceLog, ClipAnalyticsSummary, Student
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy import create_engine
 
@@ -108,27 +107,9 @@ class LiveControl(BaseModel):
 def get_coordinator():
     face_app = app_context.get_face_app()
     matcher = app_context.get_matcher()
-    behavior_engine = _build_behavior_engine()
     writer = LogWriter(str(DB_PATH))
-    return PipelineCoordinator(face_app, matcher, behavior_engine, writer,
+    return PipelineCoordinator(face_app, matcher, writer,
                                active_learning_tracker=_get_active_learning_tracker())
-
-
-_behavior_engine = None
-
-
-def _build_behavior_engine():
-    global _behavior_engine
-    if _behavior_engine is None:
-        from behavior.engine import BehaviorEngine
-        _behavior_engine = BehaviorEngine(
-            pose_model_path=str(config.YOLO_POSE_MODEL),
-            phone_model_path=str(config.YOLO_PHONE_MODEL),
-            sample_interval_sec=config.BEHAVIOR_SAMPLE_INTERVAL_SEC,
-            confidence_gate=config.BEHAVIOR_CONFIDENCE_GATE,
-            debounce_sec=config.BEHAVIOR_DEBOUNCE_SEC,
-        )
-    return _behavior_engine
 
 
 def _get_enroller():
@@ -381,27 +362,19 @@ def live_start(body: LiveRequest):
         if ok:
             with _LIVE_LOCK:
                 state["frame"] = buf.tobytes()
-                # Merge current detections into a persistent per-session map so
-                # students who leave the frame keep their last attention %.
-                merged = {d.get("name"): d for d in state.get("detections", [])}
-                fresh = [
+                state["detections"] = [
                     {
                         "student_id": d.get("sid"),
                         "name": d.get("name"),
-                        "attention_pct": d.get("attention_pct"),
                     }
                     for d in detections if d.get("name")
                 ]
-                for f in fresh:
-                    merged[f["name"]] = f
-                state["detections"] = list(merged.values())
 
     def runner():
         try:
             coord = PipelineCoordinator(
                 app_context.get_face_app(),
                 app_context.get_matcher(),
-                _build_behavior_engine(),
                 LogWriter(str(DB_PATH)),
                 active_learning_tracker=_get_active_learning_tracker(),
             )
@@ -503,53 +476,6 @@ def live_stream(session_id: str):
     )
 
 
-@app.get("/live/attention/{session_id}")
-def live_attention(session_id: str):
-    """Per-student attention % for a live session.
-
-    While the session is running, reads the in-memory detection snapshot.
-    If the session has ended, falls back to computing the same percentage from
-    the behavior_logs for ``clip_id = session_id`` so the number survives a
-    browser refresh / session end.
-    """
-    with _LIVE_LOCK:
-        state = _LIVE_STATE.get(session_id)
-        if state is not None and state.get("status") in ("running", "stopping"):
-            detections = [
-                {
-                    "student_id": d.get("student_id"),
-                    "name": d.get("name"),
-                    "attention_pct": d.get("attention_pct"),
-                }
-                for d in state.get("detections", [])
-            ]
-            return detections
-
-    # Fallback: compute from behavior_logs for this clip_id/session.
-    engine = create_engine(f"sqlite:///{DB_PATH}")
-    Session = sessionmaker(bind=engine)
-    with Session() as session:
-        from sqlalchemy import func, Integer
-        from db.models import BehaviorLog, Student
-
-        results = session.query(
-            BehaviorLog.student_id,
-            func.count(BehaviorLog.id),
-            func.sum(func.cast(BehaviorLog.label == "attentive", Integer)),
-        ).filter(
-            BehaviorLog.clip_id == session_id,
-            BehaviorLog.student_id.isnot(None),
-        ).group_by(BehaviorLog.student_id).all()
-
-        rows = []
-        for sid, total, att_count in results:
-            student = session.get(Student, sid)
-            name = student.name if student else sid
-            pct = round(100.0 * (att_count or 0) / total, 1) if total else None
-            rows.append({"student_id": sid, "name": name, "attention_pct": pct})
-        return rows
-
-
 # ------------------------------------------------------------------------- #
 # Attendance sheet (Feature 2)
 # ------------------------------------------------------------------------- #
@@ -581,7 +507,6 @@ def attendance_daily(date: Optional[str] = None):
                 "name": s.name,
                 "date": d.date.isoformat(),
                 "present": d.present,
-                "attention_pct": d.attention_pct,
                 "source_session_ids": d.source_session_ids,
             }
             for d, s in rows
@@ -606,7 +531,6 @@ def attendance_daily_range(start: str, end: str):
                 "name": s_.name,
                 "date": d.date.isoformat(),
                 "present": d.present,
-                "attention_pct": d.attention_pct,
             }
             for d, s_ in rows
         ]
@@ -634,7 +558,6 @@ def attendance_overall():
                 "total_days_tracked": o.total_days_tracked,
                 "days_present": o.days_present,
                 "attendance_pct": o.attendance_pct,
-                "avg_attention_pct": o.avg_attention_pct,
                 "last_computed_at": o.last_computed_at.isoformat() if o.last_computed_at else None,
             }
             for o, s in rows
@@ -723,10 +646,10 @@ def analytics_export(clip_id: str):
     out_png = EXPORT_DIR / f"{clip_id}_attention.png"
     out_csv = EXPORT_DIR / f"{clip_id}_attendance.csv"
     try:
-        export_clip_summary(str(DB_PATH), clip_id, str(out_png), str(out_csv))
+        _, out_csv = export_clip_summary(str(DB_PATH), clip_id, str(out_png), str(out_csv))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-    return {"png": str(out_png), "csv": str(out_csv), "exists": out_png.exists()}
+    return {"csv": str(out_csv), "exists": out_csv.exists()}
 
 
 @app.get("/analytics/all")
@@ -745,7 +668,6 @@ def analytics_all():
                 "total_frames_sampled": s.total_frames_sampled,
                 "unique_students_detected": s.unique_students_detected,
                 "attendance_confirmed_count": s.attendance_confirmed_count,
-                "class_attention_index": s.class_attention_index,
             }
             for s in summaries
         ]

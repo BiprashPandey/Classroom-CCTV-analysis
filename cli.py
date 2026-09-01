@@ -59,7 +59,6 @@ def cmd_enroll(args):
 
 def cmd_process(args):
     from attendance.matcher import AttendanceMatcher
-    from behavior.engine import BehaviorEngine
     from core.coordinator import PipelineCoordinator
     from core.db_writer import LogWriter
     from attendance.enrollment import build_face_app
@@ -68,15 +67,8 @@ def cmd_process(args):
     face_app = build_face_app(config.INSIGHTFACE_MODEL_NAME)
     matcher = AttendanceMatcher(str(DB_PATH), threshold=config.COSINE_THRESHOLD,
                                 confirm_frames=config.CONFIRM_FRAMES)
-    behavior = BehaviorEngine(
-        pose_model_path=str(config.YOLO_POSE_MODEL),
-        phone_model_path=str(config.YOLO_PHONE_MODEL),
-        sample_interval_sec=config.BEHAVIOR_SAMPLE_INTERVAL_SEC,
-        confidence_gate=config.BEHAVIOR_CONFIDENCE_GATE,
-        debounce_sec=config.BEHAVIOR_DEBOUNCE_SEC,
-    )
     writer = LogWriter(str(DB_PATH))
-    coord = PipelineCoordinator(face_app, matcher, behavior, writer)
+    coord = PipelineCoordinator(face_app, matcher, writer)
 
     video = Path(args.video)
     if not video.exists():
@@ -103,7 +95,6 @@ def cmd_export(args):
     out_png = EXPORT_DIR / f"{args.clip}_attention.png"
     out_csv = EXPORT_DIR / f"{args.clip}_attendance.csv"
     export_clip_summary(str(DB_PATH), args.clip, str(out_png), str(out_csv))
-    log.info("Exported PNG -> %s", out_png)
     log.info("Exported CSV -> %s", out_csv)
     return 0
 

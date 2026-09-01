@@ -1,7 +1,7 @@
 """Application-wide lazy singletons: DB session, face app, matcher, etc.
 
-Heavy models (face detector/recognizer, pose/phone YOLO) are loaded lazily and
-held in module-level singletons so they are constructed once per process.
+Heavy models (face detector/recognizer) are loaded lazily and held in
+module-level singletons so they are constructed once per process.
 """
 
 import threading

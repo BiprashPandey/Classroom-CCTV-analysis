@@ -1,7 +1,6 @@
 @echo off
 REM One-time setup for the Classroom Vision Analytics & Attendance System.
-REM Creates a virtual environment (Python 3.11 via uv), installs dependencies,
-REM and exports models.
+REM Creates a virtual environment (Python 3.11 via uv) and installs dependencies.
 
 setlocal
 cd /d "%~dp0"
@@ -67,9 +66,8 @@ if errorlevel 1 (
 
 set "PY=.venv\Scripts\python.exe"
 
-echo [3/3] Initializing database and exporting models...
+echo [3/3] Initializing database...
 %PY% cli.py health
-%PY% export_models.py
 
 echo.
 echo Setup complete. To run:

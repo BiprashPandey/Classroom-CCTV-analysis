@@ -30,7 +30,6 @@ class Student(Base):
 
     embeddings = relationship("FaceEmbedding", back_populates="student", cascade="all, delete-orphan")
     attendance_logs = relationship("AttendanceLog", back_populates="student", cascade="all, delete-orphan")
-    behavior_logs = relationship("BehaviorLog", back_populates="student", cascade="all, delete-orphan")
 
 
 class FaceEmbedding(Base):
@@ -59,20 +58,6 @@ class AttendanceLog(Base):
     student = relationship("Student", back_populates="attendance_logs")
 
 
-class BehaviorLog(Base):
-    __tablename__ = "behavior_logs"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    clip_id = Column(String, nullable=False)
-    student_id = Column(String, ForeignKey("students.id"), nullable=True)  # nullable: unmatched face
-    timestamp_sec = Column(Float, nullable=False)
-    label = Column(String, nullable=False)  # attentive / sleeping / distracted_gossiping / phone_usage
-    duration_sec = Column(Float, nullable=True)  # how long this debounced state persisted
-    created_at = Column(DateTime, default=datetime.datetime.utcnow)
-
-    student = relationship("Student", back_populates="behavior_logs")
-
-
 class ClipAnalyticsSummary(Base):
     __tablename__ = "clip_analytics_summary"
 
@@ -82,7 +67,6 @@ class ClipAnalyticsSummary(Base):
     total_frames_sampled = Column(Integer, nullable=False)
     unique_students_detected = Column(Integer, nullable=False)
     attendance_confirmed_count = Column(Integer, nullable=False)
-    class_attention_index = Column(Float, nullable=True)  # 0-100
     notes = Column(Text, nullable=True)
 
 
@@ -90,8 +74,7 @@ class DailyAttendance(Base):
     """One row per student per calendar day (append-only daily ledger).
 
     ``present`` reflects whether any attendance log (across all sessions that
-    day) confirmed the student. ``attention_pct`` is the mean of that day's
-    'attentive' behavior events. ``source_session_ids`` is an audit trail of
+    day) confirmed the student. ``source_session_ids`` is an audit trail of
     the clip/session ids that contributed.
     """
 
@@ -101,7 +84,6 @@ class DailyAttendance(Base):
     student_id = Column(String, ForeignKey("students.id"), nullable=False)
     date = Column(Date, nullable=False)
     present = Column(Boolean, nullable=False, default=False)
-    attention_pct = Column(Float, nullable=True)
     source_session_ids = Column(String, nullable=True)
     computed_at = Column(DateTime, default=datetime.datetime.utcnow)
 
@@ -123,7 +105,6 @@ class OverallAttendanceSummary(Base):
     total_days_tracked = Column(Integer, nullable=False)
     days_present = Column(Integer, nullable=False)
     attendance_pct = Column(Float, nullable=False)
-    avg_attention_pct = Column(Float, nullable=True)
     last_computed_at = Column(DateTime, default=datetime.datetime.utcnow)
 
 
