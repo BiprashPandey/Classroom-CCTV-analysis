@@ -27,7 +27,7 @@ import config
 from config import ensure_dirs, DB_PATH, UPLOAD_DIR, EXPORT_DIR, STUDENT_PHOTO_DIR
 from core.coordinator import PipelineCoordinator
 from core.db_writer import LogWriter
-from attendance.enrollment import Enroller
+from core.attendance.enrollment import Enroller
 from analytics.export import export_clip_summary, student_attendance_report
 from db.init_db import init_db
 from db.models import AttendanceLog, ClipAnalyticsSummary, Student
@@ -108,8 +108,7 @@ def get_coordinator():
     face_app = app_context.get_face_app()
     matcher = app_context.get_matcher()
     writer = LogWriter(str(DB_PATH))
-    return PipelineCoordinator(face_app, matcher, writer,
-                               active_learning_tracker=_get_active_learning_tracker())
+    return PipelineCoordinator(face_app, matcher, writer)
 
 
 def _get_enroller():
@@ -327,16 +326,6 @@ _LIVE_STATE: dict[str, dict] = {}
 _LIVE_LOCK = threading.Lock()
 
 
-def _get_active_learning_tracker():
-    """Singleton active-learning tracker, wired into the matcher/coordinator."""
-    try:
-        from attendance.active_learning import ActiveLearningTracker
-        return ActiveLearningTracker(db_path=str(DB_PATH),
-                                     face_app=app_context.get_face_app())
-    except Exception:
-        return None
-
-
 @app.post("/live/start")
 def live_start(body: LiveRequest):
     session_id = f"live_{uuid.uuid4().hex[:6]}"
@@ -376,7 +365,6 @@ def live_start(body: LiveRequest):
                 app_context.get_face_app(),
                 app_context.get_matcher(),
                 LogWriter(str(DB_PATH)),
-                active_learning_tracker=_get_active_learning_tracker(),
             )
             coord.run_live(
                 body.camera_index, stop_event, session_id=session_id,
@@ -457,7 +445,7 @@ def live_stream(session_id: str):
         while True:
             with _LIVE_LOCK:
                 session = _LIVE_STATE.get(session_id)
-                if session is None:
+                if session is None or session.get("status") != "running":
                     break
                 jpeg = session.get("frame")
             if jpeg is None or jpeg == last:
@@ -481,7 +469,7 @@ def live_stream(session_id: str):
 # ------------------------------------------------------------------------- #
 @app.post("/attendance/daily/compute")
 def attendance_daily_compute(date: Optional[str] = None):
-    from attendance.rollup import compute_daily_attendance
+    from core.attendance.rollup import compute_daily_attendance
     target = None
     if date:
         target = _parse_date(date)
@@ -538,7 +526,7 @@ def attendance_daily_range(start: str, end: str):
 
 @app.post("/attendance/overall/compute")
 def attendance_overall_compute():
-    from attendance.rollup import compute_overall_attendance
+    from core.attendance.rollup import compute_overall_attendance
     return {"students_updated": compute_overall_attendance(str(DB_PATH))}
 
 
@@ -567,67 +555,6 @@ def attendance_overall():
 def _parse_date(value: str) -> "datetime.date":
     import datetime
     return datetime.date.fromisoformat(value)
-
-
-# ------------------------------------------------------------------------- #
-# Active learning review (Feature 4)
-# ------------------------------------------------------------------------- #
-@app.get("/active-learning/pending")
-def active_learning_pending():
-    from db.models import PendingEmbeddingSuggestion
-    engine = create_engine(f"sqlite:///{DB_PATH}")
-    Session = sessionmaker(bind=engine)
-    with Session() as session:
-        rows = session.query(PendingEmbeddingSuggestion, Student).join(
-            Student, Student.id == PendingEmbeddingSuggestion.student_id
-        ).filter(PendingEmbeddingSuggestion.status == "pending").all()
-        return [
-            {
-                "id": p.id,
-                "student_id": p.student_id,
-                "name": s.name,
-                "similarity_score": p.similarity_score,
-                "streak_len": p.streak_len,
-                "margin_gap": p.margin_gap,
-                "det_score": p.det_score,
-                "created_at": p.created_at.isoformat() if p.created_at else None,
-            }
-            for p, s in rows
-        ]
-
-
-@app.get("/active-learning/pending/{suggestion_id}/image")
-def active_learning_image(suggestion_id: int):
-    from db.models import PendingEmbeddingSuggestion
-    engine = create_engine(f"sqlite:///{DB_PATH}")
-    Session = sessionmaker(bind=engine)
-    with Session() as session:
-        row = session.get(PendingEmbeddingSuggestion, suggestion_id)
-        if row is None:
-            raise HTTPException(status_code=404, detail="suggestion not found")
-        img_path = config.ACTIVE_LEARNING_CROP_DIR / row.frame_image_path
-    if not img_path.is_file():
-        raise HTTPException(status_code=404, detail="crop image not found")
-    return FileResponse(img_path)
-
-
-@app.post("/active-learning/{suggestion_id}/approve")
-def active_learning_approve(suggestion_id: int):
-    from attendance.active_learning import approve_suggestion
-    ok = approve_suggestion(str(DB_PATH), suggestion_id)
-    if not ok:
-        raise HTTPException(status_code=404, detail="suggestion not found or not pending")
-    app_context.refresh_matcher()
-    return {"approved": suggestion_id}
-
-
-@app.post("/active-learning/{suggestion_id}/reject")
-def active_learning_reject(suggestion_id: int):
-    from attendance.active_learning import reject_suggestion
-    ok = reject_suggestion(str(DB_PATH), suggestion_id)
-    if not ok:
-        raise HTTPException(status_code=404, detail="suggestion not found or not pending")
-    return {"rejected": suggestion_id}
 
 
 # ------------------------------------------------------------------------- #

@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Classroom CCTV Attendance System - Documentation</title>
+<style>
+  body { font-family: Calibri, 'Segoe UI', Arial, sans-serif; color: #222; line-height: 1.6; margin: 0; padding: 40px 52px; font-size: 13.5px; }
+  h1 { font-size: 24px; color: #000; margin: 30px 0 10px; border-bottom: 2px solid #d8d8d8; padding-bottom: 6px; }
+  h2 { font-size: 18px; color: #000; margin: 24px 0 8px; }
+  h3 { font-size: 15px; color: #000; margin: 18px 0 6px; }
+  p { margin: 8px 0; }
+  ul, ol { margin: 6px 0 10px; padding-left: 26px; }
+  li { margin: 4px 0; }
+  code { background: #f2f2f2; border: 1px solid #ddd; border-radius: 3px; padding: 1px 4px; font-family: Consolas, monospace; font-size: 12px; }
+  pre { background: #f7f7f7; border: 1px solid #ddd; border-radius: 4px; padding: 10px 14px; overflow-x: auto; font-family: Consolas, monospace; font-size: 11.5px; line-height: 1.5; }
+  pre code { background: none; border: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 12.5px; }
+  th, td { border: 1px solid #ccc; padding: 6px 9px; text-align: left; vertical-align: top; }
+  th { background: #e8edf2; color: #000; }
+  .cover { text-align: center; padding: 70px 20px 30px; }
+  .cover h1 { border: none; font-size: 30px; margin-bottom: 6px; }
+  .cover .tagline { font-size: 16px; color: #555; margin-top: 0; max-width: 620px; margin-left: auto; margin-right: auto; }
+  .cover .team { margin-top: 36px; }
+  .cover .team p { margin: 2px 0; font-size: 13px; }
+  .cover .team .head { font-size: 12px; color: #555; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
+  .note { background: #f3f7fb; border-left: 4px solid #4a8cc7; padding: 8px 14px; margin: 12px 0; }
+  .pagebreak { page-break-before: always; }
+  footer { margin-top: 40px; border-top: 1px solid #ddd; padding-top: 10px; font-size: 11px; color: #777; text-align: center; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>Classroom CCTV Attendance System</h1>
+  <p class="tagline">Automatic attendance for classrooms by recognising faces in CCTV footage &mdash; from recorded clips or a live camera feed.</p>
+
+  <div class="team">
+    <p class="head">Student Details</p>
+    <p>Biprash Pandey (080bct022)</p>
+    <p>Bhim Prasad Upadhaya (080bct019)</p>
+    <p>Bibek Gautam (080bct020)</p>
+  </div>
+
+  <p style="color:#888;font-size:12px;margin-top:30px;">Project documentation &mdash; September 2026</p>
+</div>
+
+<div class="pagebreak"></div>
+
+<h1>Contents</h1>
+<ol style="font-size:13px;">
+  <li><a href="#overview">What this project does</a></li>
+  <li><a href="#setup">Setting it up</a></li>
+  <li><a href="#structure">Project layout</a></li>
+  <li><a href="#config">Configuration</a></li>
+  <li><a href="#database">The database</a></li>
+  <li><a href="#ingestion">Reading video frames</a></li>
+  <li><a href="#enrollment">Enrolling faces</a></li>
+  <li><a href="#matching">Matching and attendance</a></li>
+  <li><a href="#rollup">Daily and overall attendance</a></li>
+  <li><a href="#pipeline">The pipeline</a></li>
+  <li><a href="#api">The API</a></li>
+  <li><a href="#ui">The web UI</a></li>
+  <li><a href="#cli">Command-line tool</a></li>
+  <li><a href="#models">The face model</a></li>
+  <li><a href="#vram">Memory management</a></li>
+  <li><a href="#threading">How threading works</a></li>
+  <li><a href="#howitworks">How it all fits together</a></li>
+  <li><a href="#limits">Known limitations</a></li>
+</ol>
+
+<div class="pagebreak"></div>
+
+<h1 id="overview">1. What this project does</h1>
+
+<p>This system takes classroom video &mdash; either a short recorded clip a teacher uploads, or a live camera feed &mdash; and works out which students are present. It does this by detecting faces in each frame, converting each face into a numerical signature (an &ldquo;embedding&rdquo;), and comparing it against a gallery of embeddings that were collected when students were enrolled at the start.</p>
+
+<p>When a student&rsquo;s face is recognised clearly and consistently, the system records an attendance entry in a SQLite database, storing the time and how confident the match was. At the end of the day the daily records are rolled up into an attendance sheet that can be viewed in the web UI or exported as a CSV.</p>
+
+<p>A few things worth knowing up front:</p>
+<ul>
+  <li>It is designed to run on a single consumer GPU. The reference machine is an RTX 4050 laptop with 6&nbsp;GB of VRAM, and the whole pipeline is kept comfortably under that.</li>
+  <li>If no NVIDIA GPU is present, the system quietly falls back to CPU. It works, it is just slower.</li>
+  <li>Everything runs locally. Video, embeddings and attendance records never leave the machine.</li>
+</ul>
+
+<h2>What it does not do</h2>
+<p>There is no tracking of individual students as they move around the room, no analysis of behaviour, and no camera feeds beyond a single camera at a time. It answers one question: who was in the classroom during this clip or live session?</p>
+
+<h1 id="setup">2. Setting it up</h1>
+
+<h2>Requirements</h2>
+<ul>
+  <li>Python 3.10 or 3.11.</li>
+  <li>An NVIDIA driver at version 551 or newer if you want GPU support (CUDA 12).</li>
+  <li>Windows is the primary platform (the camera code uses the DirectShow backend).</li>
+</ul>
+
+<h2>Installing</h2>
+<p>On Windows there is a one-click installer:</p>
+<pre><code>setup.bat</code></pre>
+<p>It checks for the <code>uv</code> tool and the Microsoft C++ build tools (needed to compile the <code>insightface</code> package from source), creates a Python 3.11 virtual environment, installs the dependencies, and creates the database.</p>
+
+<p>If you prefer doing it by hand:</p>
+<pre><code>conda create -n classroom-cv python=3.10 -y
+conda activate classroom-cv
+pip install -r requirements.txt</code></pre>
+
+<p>You can quickly check that the GPU is usable:</p>
+<pre><code>python -c "import onnxruntime as ort; print(ort.get_available_providers())"</code></pre>
+<p>You want to see <code>CUDAExecutionProvider</code> listed. If not, the code will use the CPU fallback.</p>
+
+<h2>Running</h2>
+<p>The system is two programs talking over HTTP: a backend API and a web front end.</p>
+<pre><code># terminal 1
+python run_api.py</code></pre>
+<pre><code># terminal 2
+streamlit run ui/app.py</code></pre>
+<p>The API listens on <code>http://127.0.0.1:8000</code> and the web UI on <code>http://localhost:8501</code>. Open the second one in a browser.</p>
+
+<p>There is also a command-line mode for doing everything without the web interface; that is covered in section <a href="#cli">13</a>.</p>
+
+<div class="pagebreak"></div>
+
+<h1 id="structure">3. Project layout</h1>
+
+<pre><code>config.py             central settings (paths, thresholds, memory limits)
+app_context.py        shared, lazily-loaded objects (the face model, the matcher)
+cli.py                command-line interface
+run_api.py            starts the backend
+run_ui.py             starts the front end
+requirements.txt      Python dependencies
+setup.bat             Windows installer
+
+attendance/           face embedding, matching and rollup logic
+analytics/            attendance export (CSV)
+core/                 the pipeline coordinator and database writer
+db/                   SQLAlchemy models and database initialisation
+ingestion/            reading frames from a file or a camera
+ui/                   FastAPI backend and Streamlit front end
+vision/               a small helper for tiling frames (see below)
+data/                 database, uploads and exports (created at runtime)
+studentDetails/       sample student photos</code></pre>
+
+<p>Note: the <code>data/</code> folder is created automatically on first run and is not tracked in git.</p>
+
+<h1 id="config">4. Configuration</h1>
+
+<p>Almost every tunable value lives in <code>config.py</code>, so adjusting behaviour does not mean hunting through the code.</p>
+
+<h2>Paths</h2>
+<pre><code>BASE_DIR = &lt;project root&gt;
+DATA_DIR      = data/
+UPLOAD_DIR    = data/uploads/
+EXPORT_DIR    = data/exports/
+STUDENT_PHOTO_DIR = data/student_photos/
+DB_PATH       = data/classroom_analytics.db</code></pre>
+<p>All paths are derived from the project root, so you can move the whole folder somewhere else and it still works.</p>
+
+<h2>Attendance</h2>
+<pre><code>COSINE_THRESHOLD = 1     # similarity above this counts as a match
+CONFIRM_FRAMES   = 3      # a face must match for this many frames in a row</code></pre>
+<p>A match is only logged after the same student has been the best match for three consecutive frames. This avoids counting someone who only walked past the camera for a split second.</p>
+
+<h2>Frame sampling</h2>
+<pre><code>FILE_SAMPLE_STRIDE = 3    # analyse every 3rd frame of an uploaded clip
+LIVE_QUEUE_SIZE   = 4     # how many frames the live camera may buffer
+FACE_DET_SIZE     = (640, 640)</code></pre>
+<p>Analysing every third frame keeps processing fast &mdash; for a 30&nbsp;fps clip that is roughly 10 frames a second &mdash; which is plenty for attendance.</p>
+
+<h2>GPU settings</h2>
+<pre><code>FACE_GPU_MEM_LIMIT = 2 * 1024**3   # the model may use up to 2 GB of VRAM</code></pre>
+<p>The backend is told to cap its GPU memory so the model never swallows the whole card.</p>
+
+<p>There is a small piece of startup code that finds the CUDA and cuDNN DLLs shipped inside the virtual environment and adds them to the system PATH. Without this, <code>onnxruntime</code> reports that CUDA is available but then fails to actually load it, which brings the face pipeline to a halt. It runs automatically when <code>config</code> is imported.</p>
+
+<div class="pagebreak"></div>
+
+<h1 id="database">5. The database</h1>
+
+<p>The database is a single SQLite file, <code>data/classroom_analytics.db</code>, described with SQLAlchemy and created automatically on startup. It has six tables:</p>
+
+<table>
+  <tr><th>Table</th><th>What it holds</th></tr>
+  <tr><td>students</td><td>Student ID (the primary key, e.g. a roll number), name, class/section, date enrolled.</td></tr>
+  <tr><td>face_embeddings</td><td>One row per enrolled photo: the 512-number embedding stored as raw bytes, the student it belongs to, and the photo file it came from.</td></tr>
+  <tr><td>attendance_logs</td><td>Every confirmed attendance event: which clip/session, which student, the timestamp in the video, and the match score.</td></tr>
+  <tr><td>clip_analytics_summary</td><td>For each processed clip: how many frames were looked at, how many unique students were found, how many were confirmed present.</td></tr>
+  <tr><td>daily_attendance</td><td>One row per student per day, marking whether they were present and which sessions confirmed them.</td></tr>
+  <tr><td>overall_attendance_summary</td><td>A running summary per student: days the class met, days present, and the percentage.</td></tr>
+</table>
+
+<p>A student can have several face embeddings. That is a deliberate choice: photos taken from different angles or in different lighting all contribute, and the matcher uses whichever one scores highest at match time.</p>
+
+<p>An embedding is just a list of 512 floating point numbers. Storing them as raw bytes keeps the file small and lets us rebuild the exact numbers later with <code>numpy.frombuffer</code>. The <code>dim</code> column records how many numbers to read back.</p>
+
+<div class="pagebreak"></div>
+
+<h1 id="ingestion">6. Reading video frames</h1>
+
+<p>Both file clips and the live camera produce frames in the same shape: a <code>(frame_index, timestamp, frame)</code> tuple, where the frame is a BGR image (the colour order OpenCV and the face model expect). Everything downstream only knows about this common format, so the rest of the system does not care where the frames came from.</p>
+
+<h2>Recorded clips</h2>
+<p>Uploaded clips are read by <code>ingestion/file_source.py</code>. If the <code>decord</code> library can open the file it is used, because it allows jumping straight to any frame, which makes sampling efficient. Otherwise it falls back to OpenCV&rsquo;s video reader, which has to decode every frame in order but is compatible with more formats.</p>
+
+<p>With decord, the frames come out in RGB, so they are converted to BGR before being passed on.</p>
+
+<h2>Live camera</h2>
+<p>The live source (<code>ingestion/live_source.py</code>) runs a background &ldquo;producer&rdquo; thread that continuously reads from the camera and drops frames onto a small queue of up to four frames. The pipeline consumes from that queue.</p>
+
+<p>The reason for the separate thread is that grabbing a frame from the camera takes about 30&nbsp;ms, while the face model takes longer to analyse a frame. If they shared a thread, the camera would either wait for the model (adding lag) or buffer up (using memory). Keeping them separate lets the camera always grab the newest frame.</p>
+
+<p>If the queue is full because analysis is slower than the camera, the newest frame simply replaces the oldest one, so the screen always shows the current moment rather than falling further behind.</p>
+
+<p>A final detail: the camera is opened with the DirectShow backend on Windows (<code>cv2.CAP_DSHOW</code>), which is more reliable for webcams than the default.</p>
+
+<div class="pagebreak"></div>
+
+<h1 id="enrollment">7. Enrolling faces</h1>
+
+<p>Before the system can recognise anyone, each student needs to be enrolled. This is done once, from a photo or a folder of photos, either via the web UI or the command line.</p>
+
+<p>Enrollment does the following, for each photo:</p>
+<ol>
+  <li>Runs the face model to find faces in the image.</li>
+  <li>If there are several, picks the largest one &mdash; the assumption is the photo centres on the student.</li>
+  <li>Turns that face into a 512-number embedding.</li>
+  <li>Copies the photo into <code>data/student_photos/&lt;student_id&gt;/</code> so it is kept permanently (the original upload is temporary).</li>
+  <li>Stores the embedding and the photo&rsquo;s new path in the database.</li>
+</ol>
+
+<p>The photos being kept on disk is useful beyond auditing: the UI has a &ldquo;Student Photos&rdquo; page where photos can be viewed, added, and deleted, and deleting a photo removes its embedding as well.</p>
+
+<p>There is a small amount of backwards-compatibility logic that lets the system find photos that were stored by earlier versions of the project under the <code>studentDetails/</code> folder. It checks the new location first, then falls back to searching that older folder.</p>
+
+<h1 id="matching">8. Matching and attendance</h1>
+
+<p>At startup the matcher builds a &ldquo;gallery&rdquo; &mdash; a dictionary mapping each student ID to the stack of their embeddings. This is loaded straight from the database with a plain SQL query, which is faster than going through the ORM for a read-only load.</p>
+
+<p>For every face detected in a frame, the matcher computes the cosine similarity between the face&rsquo;s embedding and every embedding in the gallery. Because embeddings are already normalised, cosine similarity is just a dot product, and the whole gallery for a student can be compared in one matrix operation.</p>
+
+<p>The student with the highest score is the candidate match. If that score beats the threshold, the match counts. The matcher also remembers the runner-up score, which gives a sense of how confident the match is &mdash; a clear winner has a big gap over second place, while two students with nearly equal scores means the match is ambiguous.</p>
+
+<p>The matcher keeps a small &ldquo;streak&rdquo; per student. Once the same student is the best match for the configured number of frames in a row, they are marked confirmed. Confirmation state is remembered so a student is only ever counted once per session, no matter how many frames they appear in.</p>
+
+<p>Once confirmed, the pipeline writes one <code>attendance_logs</code> row with the clip/session ID, the student, the time in the video, and the score.</p>
+
+<div class="note">
+  <p>The matcher returns a match on every frame it is confident about, and it is up to the caller (the pipeline) to make sure a student is only logged once. This keeps the confirmation logic in one place while the display code can label the same face every frame.</p>
+</div>
+
+<div class="pagebreak"></div>
+
+<h1 id="rollup">9. Daily and overall attendance</h1>
+
+<p>The raw attendance logs describe individual events in individual clips. To turn them into an attendance sheet, a rollup pass converts them into per-day and overall summaries. Both are run automatically after each clip or live session finishes, and can also be triggered from the UI or the API.</p>
+
+<h2>Daily attendance</h2>
+<p>For each day, all attendance logs on that date are grouped by student. If a student has at least one log that day they are marked present, and the list of sessions that confirmed them is stored as an audit trail. One row per student per day is written (or updated if it already exists), so re-running is safe and never creates duplicates.</p>
+
+<p>The important thing this adds is that <em>absence becomes visible</em>. A student who simply never appears produces no log, but the daily row still shows they were marked absent that day.</p>
+
+<h2>Overall attendance</h2>
+<p>The overall rollup gives each student a percentage. The number of days the class was in session is counted once (any day on which anyone was logged), and each student&rsquo;s attendance percentage is their present days divided by that same total.</p>
+
+<p>Using the class-wide total rather than each student&rsquo;s own days is deliberate: it means a student who misses classes shows a lower percentage instead of quietly being skipped.</p>
+
+<div class="pagebreak"></div>
+
+<h1 id="pipeline">10. The pipeline</h1>
+
+<p>The core of the system is <code>core/coordinator.py</code>. It has two entry points &mdash; one for recorded clips, one for the live camera &mdash; that share the same per-frame steps:</p>
+
+<ol>
+  <li>Take the next frame from the source.</li>
+  <li>Run face detection to find faces in it.</li>
+  <li>Match each face against the gallery.</li>
+  <li>Log attendance for any newly confirmed student.</li>
+  <li>Report progress.</li>
+</ol>
+
+<p><code>core/db_writer.py</code> is a small wrapper around the database that all writes go through. A lock keeps writes serialised so the live camera thread and the main processing loop can never corrupt the database by writing at the same time.</p>
+
+<p>After a clip finishes, the coordinator writes the clip summary, clears out cached GPU memory (covered in section <a href="#vram">15</a>), and triggers the daily rollup.</p>
+
+<p>For the live camera there is an extra hook: after each frame the coordinator can hand a copy of the frame with boxes and names drawn on it back to whoever owns the session, so the UI can show a live annotated view. Recognised students get green boxes, unknown faces orange.</p>
+
+<p>The pipeline can be stopped part-way through &mdash; both modes accept a <code>stop event</code> that, once set, makes the loop end cleanly at the next frame.</p>
+
+<div class="note">
+  <p>Because the shared face model is not thread-safe, the whole detect&ndash;match&ndash;log step for a single frame runs while holding a lock from <code>app_context.py</code>. This is what allows a clip processing in the background and a live session (or an enrollment) to run at the same time without crashing into each other.</p>
+</div>
+
+<div class="pagebreak"></div>
+
+<h1 id="api">11. The API</h1>
+
+<p>The backend is a FastAPI application in <code>ui/api.py</code>, served by uvicorn on port 8000. FastAPI was chosen partly because it auto-generates documentation &mdash; once running, <code>http://127.0.0.1:8000/docs</code> shows every endpoint.</p>
+
+<p>The endpoints fall into a few groups:</p>
+
+<h2>Health and students</h2>
+<pre><code>GET    /health                  is the server up
+GET    /students                list all enrolled students
+DELETE /students/{student_id}   remove a student (and their data)</code></pre>
+
+<h2>Enrollment</h2>
+<pre><code>POST   /enroll/image            enroll from one uploaded photo
+POST   /enroll/folder           enroll from a folder of photos on the server
+POST   /students/{id}/photos    add another photo to a student
+GET    /students/{id}/photos    list a student's photos
+GET    /students/{id}/photos/{file}   fetch one photo
+DELETE /students/{id}/photos/{file}   remove a photo</code></pre>
+
+<h2>Processing clips</h2>
+<p>Uploading a clip does not block the request. The API returns a job ID immediately and processes the clip in the background. The front end polls the job endpoint for progress and the result.</p>
+<pre><code>POST   /process/upload          upload a video, start processing
+GET    /jobs/{job_id}           how is it going, what was the result
+GET    /jobs                    list all jobs</code></pre>
+
+<h2>Live sessions</h2>
+<pre><code>POST   /live/start              start a live session on a camera
+POST   /live/stop               stop one
+GET    /live/sessions           list sessions
+GET    /live/frame/{session}    the latest annotated frame as a JPEG
+GET    /live/stream/{session}   an MJPEG stream of annotated frames</code></pre>
+
+<p>The stream endpoint is the interesting one. It returns a never-ending HTTP response made of JPEG frames separated by boundaries. A plain HTML <code>&lt;img&gt;</code> tag pointing at the URL shows it as a video, which keeps the front end simple.</p>
+
+<h2>Attendance and analytics</h2>
+<pre><code>POST   /attendance/daily/compute        rebuild daily attendance
+GET    /attendance/daily                fetch daily rows (optionally by date/range)
+POST   /attendance/overall/compute      rebuild the overall summary
+GET    /attendance/overall              fetch the overall summary
+GET    /analytics/clip/{clip_id}        summary and attendance for one clip
+GET    /analytics/clip/{clip_id}/export create an attendance CSV for a clip
+GET    /analytics/all                   list every processed clip</code></pre>
+
+<div class="pagebreak"></div>
+
+<h1 id="ui">12. The web UI</h1>
+
+<p>The front end is a Streamlit app (<code>ui/app.py</code>). It talks to the backend over HTTP using the <code>requests</code> library. A small helper function wraps every call so error handling and connection failures are handled in one place.</p>
+
+<p>The sidebar offers six pages:</p>
+
+<ul>
+  <li><strong>Enrollment</strong> &mdash; enroll a student from an uploaded photo or a server folder, and list/delete students.</li>
+  <li><strong>Student Photos</strong> &mdash; pick a student, view their saved photos, upload more, delete individual ones.</li>
+  <li><strong>Clip Analysis</strong> &mdash; upload a video, watch the progress bar while it processes, then see the result.</li>
+  <li><strong>Live Mode</strong> &mdash; start a camera session and watch the annotated feed. The feed is shown with an <code>&lt;img&gt;</code> tag pointing at the MJPEG stream.</li>
+  <li><strong>Attendance Sheet</strong> &mdash; compute and view daily attendance as a date-by-date grid (with tick/cross marks), and the overall summary with a CSV download.</li>
+  <li><strong>Analytics</strong> &mdash; pick a processed clip, see its summary numbers and confirmed attendance, and export the CSV.</li>
+</ul>
+
+<p>Streamlit re-runs the whole script on every interaction, which makes state handling simple. The trade-off is that heavy processing does not belong in the UI process &mdash; which is exactly why the processing happens in the backend and the UI just polls for progress.</p>
+
+<h1 id="cli">13. Command-line tool</h1>
+
+<p><code>cli.py</code> offers the same operations without any server. It is handy for batch jobs, testing, and running over recordings without a browser.</p>
+
+<pre><code>python cli.py health                                   check setup, create the DB
+python cli.py enroll folder --student 2001 --name Jane --folder ./photos/jane
+python cli.py enroll image  --student 2001 --name Jane --image ./jane.jpg
+python cli.py process --video ./lecture.mp4
+python cli.py export --clip clip_abc123</code></pre>
+
+<p>The processing progress is written to the console with a carriage return, so the percentage updates in place on one line.</p>
+
+<div class="pagebreak"></div>
+
+<h1 id="models">14. The face model</h1>
+
+<p>Face detection and recognition come from InsightFace, using its <code>buffalo_sc</code> model pack. That pack contains two small ONNX models:</p>
+
+<ul>
+  <li>A face detector that finds bounding boxes and facial landmarks in an image.</li>
+  <li>A recogniser (an ArcFace ResNet-50 trained on the WebFace600K dataset) that turns an aligned face into a 512-number embedding.</li>
+</ul>
+
+<p>ArcFace is a common choice for this kind of task: it trains embeddings so that faces of the same person sit close together (in angular terms), and faces of different people far apart. That is exactly what cosine similarity measures, so the two fit together naturally.</p>
+
+<p>We use the small model pack rather than the heavier <code>buffalo_l</code> because it needs far less GPU memory and time. For a well-lit classroom with controlled conditions, the accuracy difference is not worth the three times the memory.</p>
+
+<p>The model runs through ONNX Runtime. If CUDA is available it is used; otherwise the same code runs on CPU.</p>
+
+<h1 id="vram">15. Memory management</h1>
+
+<p>The face model itself uses around 1.5&nbsp;GB of VRAM, which leaves a lot of headroom on the 6&nbsp;GB card. Still, care is taken so memory does not slowly creep upward over a long batch session with many clips.</p>
+
+<p>Three things help:</p>
+<ul>
+  <li>ONNX Runtime is told a hard memory limit and asked not to greedily pre-allocate the GPU arena.</li>
+  <li>The model is loaded once and reused, not rebuilt for every request.</li>
+  <li>After each clip, the coordinator clears the GPU memory cache and runs a garbage collection. Without this, the caching allocator keeps freed memory around and apparent usage grows over a long run until it eventually goes out of memory.</li>
+</ul>
+
+<div class="pagebreak"></div>
+
+<h1 id="threading">16. How threading works</h1>
+
+<p>Several things happen at once, and the threading is worth a brief explanation:</p>
+
+<ul>
+  <li>The web server runs jobs in background threads, so a clip can be processing while the rest of the API stays responsive.</li>
+  <li>The live camera has its producer thread (grabbing frames) feeding the processing loop (consuming them).</li>
+  <li>The MJPEG stream generator runs independently and polls for the latest annotated frame.</li>
+</ul>
+
+<p>Because of the shared model and matcher, a few locks keep things safe:</p>
+
+<ul>
+  <li>A lock around the shared face model, so two things never use it at once.</li>
+  <li>A lock on database writes from <code>db_writer.py</code>.</li>
+  <li>A lock on the live-session state and the buffered JPEG frame.</li>
+  <li>A lock on the job registry.</li>
+</ul>
+
+<p>The model work itself is not asynchronous in the event-loop sense; it is done in threads. That is the pragmatic choice, because the model is a plain blocking call that cannot be awaited anyway.</p>
+
+<div class="pagebreak"></div>
+
+<h1 id="howitworks">17. How it all fits together</h1>
+
+<p>Putting the pieces together, a typical session looks like this.</p>
+
+<h2>Enrolling a student</h2>
+<p>In the UI you enter a student ID and name, upload a photo. The backend saves the photo temporarily, runs the face model on it, stores the student and the embedding, copies the photo into the student&rsquo;s permanent folder, and reloads the in-memory gallery so the new student is matchable immediately.</p>
+
+<h2>Processing an uploaded clip</h2>
+<p>You upload a video. The backend returns a job ID and processes in the background, reading every third frame. Each face found is matched against the gallery; once a student has matched for three consecutive frames they are logged as present. When the clip finishes, the summary is written, GPU memory is cleared, and the daily rollup runs. The UI polls until the job is done and shows the result.</p>
+
+<h2>Live mode</h2>
+<p>You pick a camera and start a session. A producer thread feeds frames from the camera into a queue. The processing loop consumes them, matches faces, draws boxes and names onto a copy, and encodes it as a JPEG for the stream. The browser shows it via the MJPEG endpoint. Confirmed students are logged exactly like in file mode. When you hit stop, the camera is released, the session summary is written, and the daily rollup runs.</p>
+
+<h2>The attendance sheet</h2>
+<p>At any time the daily rollup can be recomputed from the logs, giving one row per student per day. The overall rollup then summarises those into a percentage per student, which the UI shows as a table and offers as a downloadable CSV.</p>
+
+<h1 id="limits">18. Known limitations</h1>
+
+<p>The project is honest about its boundaries:</p>
+
+<ul>
+  <li><strong>No people tracking.</strong> Faces are re-matched every frame; there is no identity tracking between frames. For stationary classrooms this is fine.</li>
+  <li><strong>Single camera.</strong> One camera per session.</li>
+  <li><strong>In-memory job tracking.</strong> Jobs and their progress live in the server&rsquo;s memory and are lost on restart. Already-written database records survive.</li>
+  <li><strong>SQLite writing.</strong> SQLite accepts one writer at a time; the writer lock serialises them, fine at this scale.</li>
+  <li><strong>Distant faces.</strong> Detection runs at a reduced resolution, so students far from the camera (back rows) can be missed or matched with lower confidence.</li>
+  <li><strong>Fixed gallery.</strong> If a student&rsquo;s appearance changes noticeably, recognise them may fail until new photos are enrolled.</li>
+</ul>
+
+<p>There is also a small helper module, <code>vision/roi_tiling.py</code>, that can split a frame into overlapping tiles and merge the results, which was written as a possible approach for improving detection of distant faces. It is not part of the processing pipeline itself.</p>
+
+<h1>Notes on privacy</h1>
+
+<p>This system performs face recognition on students. Anyone deploying it should have a clear policy on how long embeddings and video are kept, who can view the data, and how students and parents are informed &mdash; consistent with whatever privacy rules apply where it is used. The technical side is straightforward; the data-lifecycle decisions are the part worth agreeing on before use. The API currently has no login, so it should only be reached by trusted users on the local machine or a trusted network.</p>
+
+<footer>Classroom CCTV Attendance System &mdash; project documentation.</footer>
+
+</body>
+</html>

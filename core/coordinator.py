@@ -7,8 +7,9 @@ import uuid
 
 from ingestion.file_source import FileClipSource
 from ingestion.live_source import LiveCameraSource
-from attendance.matcher import AttendanceMatcher
-from attendance.active_learning import ActiveLearningTracker
+from core.attendance.matcher import AttendanceMatcher
+
+import app_context
 
 
 class PipelineCoordinator:
@@ -22,12 +23,10 @@ class PipelineCoordinator:
     """
 
     def __init__(self, face_app, matcher: AttendanceMatcher,
-                 log_writer, db_path: str = None,
-                 active_learning_tracker: ActiveLearningTracker = None):
+                 log_writer, db_path: str = None):
         self.face_app = face_app
         self.matcher = matcher
         self.log_writer = log_writer
-        self.active_learning_tracker = active_learning_tracker
 
     # ------------------------------------------------------------------ file
     def process_clip(self, file_path: str, clip_id: str = None,
@@ -47,28 +46,26 @@ class PipelineCoordinator:
                 if stop_event is not None and stop_event.is_set():
                     break
                 try:
-                    faces = self.face_app.get(frame)
+                    # Hold the global face-app lock for the whole per-frame step.
+                    # InsightFace's ORT session is not thread-safe AND the
+                    # matcher is a shared singleton with mutable streak/confirmed
+                    # state. Two active sessions (or a session + an enrollment)
+                    # would otherwise race and crash/soft-lock, or pollute each
+                    # other's confirmation state.
+                    with app_context.FACE_APP_LOCK:
+                        faces = self.face_app.get(frame)
+                        for face in faces:
+                            emb = getattr(face, "normed_embedding", None)
+                            if emb is None:
+                                continue
+                            sid, sim, runner_up_sim = self.matcher.match_frame_with_runnerup(emb)
+                            if sid:
+                                detected_sids.add(sid)
+                                if sid not in confirmed_sids:
+                                    confirmed_sids.add(sid)
+                                    self.log_writer.log_attendance(clip_id, sid, ts, sim)
                 except Exception:
                     continue
-
-                for face in faces:
-                    emb = getattr(face, "normed_embedding", None)
-                    if emb is None:
-                        continue
-                    sid, sim, runner_up_sim = self.matcher.match_frame_with_runnerup(emb)
-                    if sid:
-                        detected_sids.add(sid)
-                        if sid not in confirmed_sids:
-                            confirmed_sids.add(sid)
-                            self.log_writer.log_attendance(clip_id, sid, ts, sim)
-
-                    if sid and self.active_learning_tracker is not None:
-                        x1, y1, x2, y2 = (int(v) for v in face.bbox[:4])
-                        self.active_learning_tracker.observe(
-                            sid, sim, runner_up_sim,
-                            float(getattr(face, "det_score", 0.0) or 0.0),
-                            frame, (x1, y1, x2, y2),
-                        )
 
                 processed += 1
                 if progress_cb:
@@ -117,38 +114,36 @@ class PipelineCoordinator:
                 if stop_event.is_set():
                     break
                 try:
-                    faces = self.face_app.get(frame)
+                    # Same reasoning as process_clip: hold the face-app lock for
+                    # the whole frame (detection + matching + logging) so a
+                    # second session / enrollment can't race the shared ORT
+                    # session or the shared matcher's confirmation state.
+                    with app_context.FACE_APP_LOCK:
+                        faces = self.face_app.get(frame)
+
+                        detections = []
+                        for face in faces:
+                            emb = getattr(face, "normed_embedding", None)
+                            if emb is None:
+                                continue
+                            # Default matplotlib [x1,y1,x2,y2].
+                            x1, y1, x2, y2 = (int(v) for v in face.bbox[:4])
+                            sid, sim, runner_up_sim = self.matcher.match_frame_with_runnerup(emb)
+
+                            detections.append({
+                                "bbox": (x1, y1, x2, y2),
+                                "sid": sid,
+                                "name": name_resolver(sid) if (sid and name_resolver) else None,
+                                "similarity": float(sim),
+                            })
+                            if sid:
+                                if sid not in confirmed_sids:
+                                    confirmed_sids.add(sid)
+                                    self.log_writer.log_attendance(session_id, sid, ts, sim)
                 except Exception:
                     continue
 
-                detections = []
-                for face in faces:
-                    emb = getattr(face, "normed_embedding", None)
-                    if emb is None:
-                        continue
-                    # Default matplotlib [x1,y1,x2,y2].
-                    x1, y1, x2, y2 = (int(v) for v in face.bbox[:4])
-                    sid, sim, runner_up_sim = self.matcher.match_frame_with_runnerup(emb)
-
-                    detections.append({
-                        "bbox": (x1, y1, x2, y2),
-                        "sid": sid,
-                        "name": name_resolver(sid) if (sid and name_resolver) else None,
-                        "similarity": float(sim),
-                    })
-                    if sid:
-                        if sid not in confirmed_sids:
-                            confirmed_sids.add(sid)
-                            self.log_writer.log_attendance(session_id, sid, ts, sim)
-
-                        if self.active_learning_tracker is not None:
-                            self.active_learning_tracker.observe(
-                                sid, sim, runner_up_sim,
-                                float(getattr(face, "det_score", 0.0) or 0.0),
-                                frame, (x1, y1, x2, y2),
-                            )
-
-                if frame_cb is not None:
+                if frame_cb is not None and detections is not None:
                     annotated = self._annotate_live_frame(frame, detections)
                     try:
                         frame_cb(annotated, detections)
@@ -180,7 +175,7 @@ class PipelineCoordinator:
         Failures are swallowed so they never break the pipeline exit path.
         """
         try:
-            from attendance.rollup import compute_daily_attendance
+            from core.attendance.rollup import compute_daily_attendance
             db_path = getattr(self.log_writer, "db_path", None) if self.log_writer else None
             if db_path:
                 compute_daily_attendance(db_path)
@@ -204,22 +199,19 @@ class PipelineCoordinator:
 
     # ------------------------------------------------------- memory guard
     def _purge_gpu_memory(self):
-        """Between clips / on stop: reclaim VRAM to avoid gradual creep."""
-        gc.collect()
-        try:
-            import torch
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-                torch.cuda.ipc_collect()
-        except Exception:
-            pass
+        """Between clips / on stop: reclaim VRAM to avoid gradual creep.
 
-        try:
-            import onnxruntime as ort
-            for s in getattr(self, "_ort_sessions", []):
-                try:
-                    s._release_gil()  # no-op smoothing; not a real API
-                except Exception:
-                    pass
-        except Exception:
-            pass
+        Runs under FACE_APP_LOCK so cleanup never races an active inference
+        on the (non-thread-safe) shared ORT session from another session.
+        """
+        # Give any in-flight inference on another session a chance to finish
+        # before we start touching the CUDA context.
+        with app_context.FACE_APP_LOCK:
+            gc.collect()
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                    torch.cuda.ipc_collect()
+            except Exception:
+                pass

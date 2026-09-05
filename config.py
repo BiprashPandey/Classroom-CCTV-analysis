@@ -18,7 +18,6 @@ DATA_DIR = BASE_DIR / "data"
 UPLOAD_DIR = BASE_DIR / "data" / "uploads"
 EXPORT_DIR = BASE_DIR / "data" / "exports"
 STUDENT_PHOTO_DIR = DATA_DIR / "student_photos"
-ACTIVE_LEARNING_CROP_DIR = DATA_DIR / "active_learning_crops"
 
 # Legacy location where teachers previously enrolled student photos directly
 # (e.g. studentDetails/student_photos/<folder>/). Used as a fallback when
@@ -97,7 +96,7 @@ INSIGHTFACE_MODEL_NAME = "buffalo_sc"
 # --------------------------------------------------------------------------- #
 # Attendance parameters
 # --------------------------------------------------------------------------- #
-COSINE_THRESHOLD = 0.40     # similarity above this to consider a match
+COSINE_THRESHOLD = 1    # similarity above this to consider a match
                             # (tuned down from 0.55: real camera faces measured
                             #  ~0.54-0.58 for a match, ~0.03-0.09 for non-matches)
 CONFIRM_FRAMES = 3          # consecutive-frame confirmation rule
@@ -126,24 +125,8 @@ def save_session_state(state: dict) -> None:
     SESSION_STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
 
 
-# --------------------------------------------------------------------------- #
-# Active learning parameters
-# --------------------------------------------------------------------------- #
-ACTIVE_LEARNING_ENABLED = True
-ACTIVE_LEARNING_MODE = "review"            # "review" | "auto"
-ACTIVE_LEARNING_MIN_STREAK = 2
-ACTIVE_LEARNING_MIN_GAP = 0.15
-# Real InsightFace detector confidence for good faces measures ~0.60-0.85
-# (median ~0.75), so 0.70 gates out garbage crops while keeping real faces.
-ACTIVE_LEARNING_MIN_DET_SCORE = 0.40
-# Only flag sims in [THRESHOLD, THRESHOLD + margin). With COSINE_THRESHOLD=0.40
-# and real marginal camera matches ~0.42-0.55, 0.15 captures that range.
-ACTIVE_LEARNING_LOW_SCORE_MARGIN = 0.15
-ACTIVE_LEARNING_MAX_PER_STUDENT_PER_DAY = 3
-
-
 def ensure_dirs() -> None:
-    for d in (UPLOAD_DIR, EXPORT_DIR, DATA_DIR, STUDENT_PHOTO_DIR, ACTIVE_LEARNING_CROP_DIR):
+    for d in (UPLOAD_DIR, EXPORT_DIR, DATA_DIR, STUDENT_PHOTO_DIR):
         d.mkdir(parents=True, exist_ok=True)
 
     # Generate default ort provider options lazily on import.

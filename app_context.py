@@ -8,12 +8,18 @@ import threading
 
 from config import DB_PATH, INSIGHTFACE_MODEL_NAME, COSINE_THRESHOLD, CONFIRM_FRAMES
 from db.init_db import init_db
-from attendance.enrollment import build_face_app
-from attendance.matcher import AttendanceMatcher
+from core.attendance.enrollment import build_face_app
+from core.attendance.matcher import AttendanceMatcher
 
 _lock = threading.Lock()
 _face_app = None
 _matcher = None
+
+# InsightFace's ORT session is NOT thread-safe and cannot be called from
+# multiple threads concurrently (e.g. a file/live pipeline and an enrollment,
+# or two overlapping live sessions). Every caller of the shared `face_app`
+# must hold this lock so inference and GPU purge never race.
+FACE_APP_LOCK = threading.Lock()
 
 
 def ensure_db() -> None:

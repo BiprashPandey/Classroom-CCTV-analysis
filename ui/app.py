@@ -46,7 +46,7 @@ def api(path, method="GET", **kwargs):
 # -------------------------------------------------------------------------- #
 page = st.sidebar.radio(
     "Navigation",
-    ["Enrollment", "Student Photos", "Clip Analysis", "Live Mode", "Attendance Sheet", "Analytics", "Active Learning Review"],
+    ["Enrollment", "Student Photos", "Clip Analysis", "Live Mode", "Attendance Sheet", "Analytics"],
 )
 
 # -------------------------------------------------------------------------- #
@@ -321,51 +321,3 @@ elif page == "Analytics":
             result = api(f"/analytics/clip/{sel}/export")
             if result:
                 st.success(f"Exported: CSV={result['csv']}")
-
-# -------------------------------------------------------------------------- #
-# Active Learning Review
-# -------------------------------------------------------------------------- #
-elif page == "Active Learning Review":
-    st.header("Active Learning Review")
-
-    with st.expander("Active Learning Settings", expanded=False):
-        mode = st.radio(
-            "Capture mode",
-            ["review", "auto"],
-            index=0,
-            help="review = teacher approves each candidate; auto = accept automatically",
-        )
-        if st.button("Save settings"):
-            import config as cfg
-            state = cfg.load_session_state()
-            state["ACTIVE_LEARNING_MODE"] = mode
-            cfg.save_session_state(state)
-            st.success(f"Active learning mode set to '{mode}'.")
-
-    st.divider()
-    pending = api("/active-learning/pending") or []
-    if not pending:
-        st.info("No pending active-learning suggestions.")
-    else:
-        st.write(f"**{len(pending)}** suggestion(s) awaiting review.")
-        for p in pending:
-            col_img, col_info, col_btn = st.columns([2, 3, 2])
-            with col_img:
-                st.image(f"{API_BASE}/active-learning/pending/{p['id']}/image",
-                         width=180,
-                         caption=f"{p['name']}")
-            with col_info:
-                st.write(f"**Student:** {p['name']} ({p['student_id']})")
-                st.write(f"Similarity: {p['similarity_score']}")
-                st.write(f"Streak: {p['streak_len']} consecutive frames")
-                st.write(f"Margin gap: {p['margin_gap']}")
-                st.write(f"Detector confidence: {p['det_score']}")
-                st.caption(f"Flagged: {p.get('created_at')}")
-            with col_btn:
-                if st.button("Approve", key=f"al_approve_{p['id']}"):
-                    api(f"/active-learning/{p['id']}/approve", method="POST")
-                    st.rerun()
-                if st.button("Reject", key=f"al_reject_{p['id']}"):
-                    api(f"/active-learning/{p['id']}/reject", method="POST")
-                    st.rerun()
-            st.divider()

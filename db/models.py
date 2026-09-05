@@ -106,27 +106,3 @@ class OverallAttendanceSummary(Base):
     days_present = Column(Integer, nullable=False)
     attendance_pct = Column(Float, nullable=False)
     last_computed_at = Column(DateTime, default=datetime.datetime.utcnow)
-
-
-class PendingEmbeddingSuggestion(Base):
-    """A candidate gallery embedding awaiting teacher review.
-
-    Auto-captured from low-score-but-certain matches (active learning).
-    ``status`` is pending / approved / rejected. The saved crop lives under
-    ``frame_image_path`` for teacher review.
-    """
-
-    __tablename__ = "pending_embedding_suggestions"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    student_id = Column(String, ForeignKey("students.id"), nullable=False)
-    embedding = Column(LargeBinary, nullable=False)
-    dim = Column(Integer, nullable=False, default=512)
-    frame_image_path = Column(String, nullable=False)
-    similarity_score = Column(Float, nullable=False)
-    streak_len = Column(Integer, nullable=False)
-    margin_gap = Column(Float, nullable=False)
-    det_score = Column(Float, nullable=False)
-    status = Column(String, nullable=False, default="pending")
-    created_at = Column(DateTime, default=datetime.datetime.utcnow)
-    reviewed_at = Column(DateTime, nullable=True)

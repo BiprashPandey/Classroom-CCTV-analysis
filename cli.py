@@ -28,7 +28,7 @@ def cmd_health(_):
 
 
 def cmd_enroll(args):
-    from attendance.enrollment import Enroller, build_face_app
+    from core.attendance.enrollment import Enroller, build_face_app
     from db.init_db import init_db
     from db.models import Student
     ensure_dirs()
@@ -58,10 +58,10 @@ def cmd_enroll(args):
 
 
 def cmd_process(args):
-    from attendance.matcher import AttendanceMatcher
+    from core.attendance.matcher import AttendanceMatcher
     from core.coordinator import PipelineCoordinator
     from core.db_writer import LogWriter
-    from attendance.enrollment import build_face_app
+    from core.attendance.enrollment import build_face_app
     ensure_dirs()
 
     face_app = build_face_app(config.INSIGHTFACE_MODEL_NAME)
